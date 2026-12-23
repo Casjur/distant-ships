@@ -1,4 +1,4 @@
-package io.github.Casjur.distantships;
+package io.github.casjur.distantships;
 
 import com.mojang.logging.LogUtils;
 import net.neoforged.fml.common.Mod;
