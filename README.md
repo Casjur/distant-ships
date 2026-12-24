@@ -1,25 +1,39 @@
+# Distant Ships
 
-Installation information
-=======
+A NeoForge mod for Minecraft 1.21.1 that will show simplified versions of far away
+[Sable](https://github.com/ryanhcode/sable) sub-levels, such as Create Aeronautics ships. It is meant
+for servers where players can see far with an LOD mod like Voxy, but ships disappear long before the
+terrain does.
 
-This template repository can be directly cloned to get you started with a new
-mod. Simply create a new repository cloned from this one, by following the
-instructions provided by [GitHub](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template).
+**Status:** early development. The mod does not show ships yet.
 
-Once you have your clone, simply open the repository in the IDE of your choice. The usual recommendation for an IDE is either IntelliJ IDEA or Eclipse.
+## Goals
 
-If at any point you are missing libraries in your IDE, or you've run into problems you can
-run `gradlew --refresh-dependencies` to refresh the local cache. `gradlew clean` to reset everything 
-{this does not affect your code} and then start the process again.
+- Ships stay visible for thousands of blocks.
+- Almost no extra work for the server, and little network traffic.
+- Ships do not have to be loaded to be visible.
 
-Mapping Names:
-============
-By default, the MDK is configured to use the official mapping names from Mojang for methods and fields 
-in the Minecraft codebase. These names are covered by a specific license. All modders should be aware of this
-license. For the latest license text, refer to the mapping file itself, or the reference copy here:
-https://github.com/NeoForged/NeoForm/blob/main/Mojang.md
+The planned approach is described in [docs/design.md](docs/design.md).
 
-Additional Resources: 
-==========
-Community Documentation: https://docs.neoforged.net/  
-NeoForged Discord: https://discord.neoforged.net/
+## Requirements
+
+- Minecraft 1.21.1 with NeoForge 21.1.229 or newer
+- Sable 2.0.3 or newer
+- Installed on both the server and the client
+
+## Development
+
+You need Java 21. On Windows, use `gradlew.bat` instead of `./gradlew`.
+
+| Command | What it does |
+|---|---|
+| `./gradlew build` | Builds the mod into `build/libs` |
+| `./gradlew runClient` | Starts the game with the mod, Aeronautics and Sodium |
+| `./gradlew runGameTestServer` | Starts a server, runs the game tests and exits |
+
+Both `build` and `runGameTestServer` also run on GitHub for every push.
+
+## License
+
+[MIT](LICENSE). The project started from the NeoForge MDK template, see
+[TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt).
