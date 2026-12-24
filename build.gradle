@@ -28,6 +28,18 @@ repositories {
         }
     }
 
+    exclusiveContent { // Mods used when running the game from the IDE
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter {
+            includeGroup('maven.modrinth')
+        }
+    }
+
     // The repositories below host libraries that Sable itself depends on.
     maven {
         name = 'BlameJared' // Veil and its libraries
@@ -56,17 +68,30 @@ repositories {
     }
 }
 
+// Game tests live in their own source set, so they are not included in the released jar.
+sourceSets {
+    gametest {
+        compileClasspath += main.output
+        runtimeClasspath += main.output
+    }
+}
+
 // For mods that should be present when running the game from the IDE, but that this mod does not depend on.
 configurations {
     runtimeClasspath.extendsFrom localRuntime
+    gametestImplementation.extendsFrom implementation
 }
 
 dependencies {
     implementation "dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}"
+
+    localRuntime "maven.modrinth:create-aeronautics:${aeronautics_version}"
+    localRuntime "maven.modrinth:sodium:${sodium_version}"
 }
 
 neoForge {
     version = neo_version
+    addModdingDependenciesTo(sourceSets.gametest)
 
     parchment {
         mappingsVersion = parchment_mappings_version
@@ -96,6 +121,7 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.gametest)
         }
     }
 }

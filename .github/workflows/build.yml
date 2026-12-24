@@ -21,5 +21,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build with Gradle
+      - name: Build
         run: ./gradlew build
+
+      - name: Run game tests
+        run: ./gradlew runGameTestServer
