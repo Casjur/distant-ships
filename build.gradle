@@ -82,13 +82,6 @@ configurations {
     gametestImplementation.extendsFrom implementation
 }
 
-dependencies {
-    implementation "dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}"
-
-    localRuntime "maven.modrinth:create-aeronautics:${aeronautics_version}"
-    localRuntime "maven.modrinth:sodium:${sodium_version}"
-}
-
 neoForge {
     version = neo_version
     addModdingDependenciesTo(sourceSets.gametest)
@@ -124,6 +117,14 @@ neoForge {
             sourceSet(sourceSets.gametest)
         }
     }
+}
+
+dependencies {
+    implementation "dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}"
+
+    localRuntime "maven.modrinth:create-aeronautics:${aeronautics_version}"
+    // Sodium starts before other mods do, so it has to be on the classpath of the game itself.
+    clientAdditionalRuntimeClasspath "maven.modrinth:sodium:${sodium_version}"
 }
 
 // Fills in the ${} placeholders in neoforge.mods.toml with the values from gradle.properties.
