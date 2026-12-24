@@ -1,6 +1,7 @@
-package io.github.casjur.distantships;
+package io.github.casjur.distantships.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.casjur.distantships.DistantShips;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.debug.DebugRenderer;
