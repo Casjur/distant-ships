@@ -127,6 +127,16 @@ dependencies {
     clientAdditionalRuntimeClasspath "maven.modrinth:sodium:${sodium_version}"
 }
 
+// The game exits normally even when mods fail to load, so check that the tests really ran and passed.
+tasks.named('runGameTestServer') {
+    var gameLog = file('run/logs/latest.log')
+    doLast {
+        if (!gameLog.text.contains('required tests passed')) {
+            throw new GradleException("The game tests did not pass, see ${gameLog}")
+        }
+    }
+}
+
 // Fills in the ${} placeholders in neoforge.mods.toml with the values from gradle.properties.
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
     var replaceProperties = [
