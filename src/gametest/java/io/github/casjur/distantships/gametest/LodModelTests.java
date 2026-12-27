@@ -6,6 +6,7 @@ import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
 import io.github.casjur.distantships.model.LodAssembly;
+import io.github.casjur.distantships.model.LodBlock;
 import io.github.casjur.distantships.model.LodLight;
 import io.github.casjur.distantships.model.LodMesher;
 import io.github.casjur.distantships.model.LodModel;
@@ -13,6 +14,7 @@ import io.github.casjur.distantships.model.LodModelBuilder;
 import io.github.casjur.distantships.model.LodModelCodec;
 import io.github.casjur.distantships.model.LodQuad;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.io.IOException;
 import java.util.Arrays;
@@ -21,9 +23,16 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -62,7 +71,7 @@ public class LodModelTests {
         BlockState gold = Blocks.GOLD_BLOCK.defaultBlockState();
         LodModel model = LodModelBuilder.build(cube(5, pos ->
                 pos.equals(new BlockPos(2, 2, 2)) ? gold : Blocks.STONE.defaultBlockState()));
-        helper.assertValueEqual(model.palette(), List.of(Blocks.STONE.defaultBlockState()), "blocks");
+        helper.assertValueEqual(model.palette(), List.of(new LodBlock(Blocks.STONE.defaultBlockState())), "blocks");
         helper.assertValueEqual(model.cell(2, 2, 2), LodModel.HIDDEN, "cell in the middle");
         helper.succeed();
     }
@@ -124,7 +133,7 @@ public class LodModelTests {
         SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
 
         helper.assertValueEqual(model.sizeX() * model.sizeY() * model.sizeZ(), 10, "cells");
-        helper.assertValueEqual(model.palette(), List.of(Blocks.STONE.defaultBlockState()), "blocks");
+        helper.assertValueEqual(model.palette(), List.of(new LodBlock(Blocks.STONE.defaultBlockState())), "blocks");
         helper.assertValueEqual(mesh(model).size(), 6, "quads");
         helper.succeed();
     }
@@ -141,6 +150,50 @@ public class LodModelTests {
         helper.assertTrue(Arrays.equals(decoded.parts().getFirst().cells(), part.cells()), "The part changed");
         helper.assertTrue(Arrays.equals(LodModelCodec.encode(decoded), bytes), "The same model gave other bytes");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void copycatsKeepTheirMaterial(GameTestHelper helper) throws IOException {
+        BlockPos pos = helper.absolutePos(new BlockPos(0, 1, 0));
+        ServerLevel level = helper.getLevel();
+        level.setBlockAndUpdate(pos, block("create:copycat_panel").defaultBlockState());
+        CompoundTag planks = NbtUtils.writeBlockState(Blocks.OAK_PLANKS.defaultBlockState());
+        CompoundTag tag = new CompoundTag();
+        tag.put("Item", new ItemStack(Items.OAK_PLANKS).save(level.registryAccess()));
+        tag.put("Material", planks);
+        BlockSnapshot before = BlockSnapshot.of(level, pos, pos);
+        level.getBlockEntity(pos).loadWithComponents(tag, level.registryAccess());
+        BlockSnapshot after = BlockSnapshot.of(level, pos, pos);
+
+        LodModel model = LodModelBuilder.build(after);
+        CompoundTag expected = new CompoundTag();
+        expected.put("Material", planks);
+        helper.assertValueEqual(model.block(model.cell(0, 0, 0)).data(), expected, "what is kept");
+        helper.assertTrue(before.fingerprint() != after.fingerprint(), "The new material was not noticed");
+        byte[] bytes = LodModelCodec.encode(new LodAssembly(model, List.of()));
+        LodAssembly decoded = LodModelCodec.decode(bytes, level.holderLookup(Registries.BLOCK));
+        helper.assertValueEqual(decoded.body().palette(), model.palette(), "blocks after encoding");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void onlySmallBlocksDisappearFarAway(GameTestHelper helper) {
+        for (String large : List.of("aeronautics:levitite", "create:copycat_panel", "minecraft:redstone_lamp")) {
+            helper.assertTrue(isVisibleFarAway(large), large + " is missing");
+        }
+        for (String small : List.of("minecraft:lever", "minecraft:torch", "minecraft:repeater", "minecraft:glass")) {
+            helper.assertFalse(isVisibleFarAway(small), small + " is a whole block");
+        }
+        helper.succeed();
+    }
+
+    private static boolean isVisibleFarAway(String name) {
+        LodModel model = LodModel.of(new LodBlock(block(name).defaultBlockState()));
+        return model.withoutSmallBlocks().cell(0, 0, 0) != LodModel.EMPTY;
+    }
+
+    private static Block block(String name) {
+        return BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(name)).orElseThrow();
     }
 
     private static boolean isShell(BlockPos pos, int size) {
@@ -165,6 +218,6 @@ public class LodModelTests {
                             PalettedContainer.Strategy.SECTION_STATES))
                     .set(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, blocks.apply(pos));
         }
-        return new BlockSnapshot(BlockPos.ZERO, max, sections);
+        return new BlockSnapshot(BlockPos.ZERO, max, sections, Long2ObjectMaps.emptyMap());
     }
 }

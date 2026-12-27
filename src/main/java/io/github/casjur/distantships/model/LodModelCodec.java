@@ -16,7 +16,6 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Turns a {@link LodAssembly} into compressed bytes and back. Safe to use on any thread.
@@ -50,7 +49,13 @@ public final class LodModelCodec {
 
     private static CompoundTag toTag(LodModel model) {
         ListTag palette = new ListTag();
-        model.palette().forEach(state -> palette.add(NbtUtils.writeBlockState(state)));
+        for (LodBlock block : model.palette()) {
+            CompoundTag blockTag = NbtUtils.writeBlockState(block.state());
+            if (block.data() != null) {
+                blockTag.put("data", block.data());
+            }
+            palette.add(blockTag);
+        }
         ByteBuffer cells = ByteBuffer.allocate(model.cells().length * Short.BYTES);
         cells.asShortBuffer().put(model.cells());
 
@@ -75,9 +80,11 @@ public final class LodModelCodec {
     }
 
     private static LodModel fromTag(CompoundTag tag, HolderGetter<Block> blocks) throws IOException {
-        List<BlockState> palette = new ArrayList<>();
-        for (Tag state : tag.getList("palette", Tag.TAG_COMPOUND)) {
-            palette.add(NbtUtils.readBlockState(blocks, (CompoundTag) state));
+        List<LodBlock> palette = new ArrayList<>();
+        for (Tag entry : tag.getList("palette", Tag.TAG_COMPOUND)) {
+            CompoundTag blockTag = (CompoundTag) entry;
+            palette.add(new LodBlock(NbtUtils.readBlockState(blocks, blockTag),
+                    blockTag.contains("data", Tag.TAG_COMPOUND) ? blockTag.getCompound("data") : null));
         }
         byte[] cellBytes = tag.getByteArray("cells");
         short[] cells = new short[cellBytes.length / Short.BYTES];

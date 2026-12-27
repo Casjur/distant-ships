@@ -247,15 +247,23 @@ of them crash it. These look wrong, the most noticeable ones first:
 
 | Problem | Blocks |
 |---|---|
-| Missing from far away, because they have no colour on maps | Levitite, cannon barrels, Create's copycats, redstone lamps |
-| Always look like bare metal, because the material is in the block entity | Create's copycats |
-| Invisible nearby and purple from far away, for the same reason | All blocks of Copycats+ |
 | Invisible nearby, because a block entity draws them | Shafts, cogwheels, chests, beds, shulker boxes |
 | Invisible at any distance | Signs, banners, heads, decorated pots, water and lava |
 | Only the part that does not move is visible | Single-block propellers, water wheels, mechanical arms, doors |
 | As thick as a whole block from far away | Bars, fences, trapdoors, doors, panes, carpets, shafts |
 
-Glass, torches, levers and other small things are left out from far away on purpose.
+Glass, torches, levers and other small things are left out from far away on purpose. Blocks without a colour on maps, such
+as levitite, are only left out if they are glass or fill less than 3/16 of their space.
+
+**Copycats** keep the blocks that they imitate in their block entity. For blocks in the tag
+`distantships:imitates_blocks`, the server stores the names of those blocks with the model, and nothing else from the
+block entity. The client gives them to a new block entity, which tells the block's own model what to look like. That way, all
+shapes of Create and Copycats+ work without depending on those mods, except shafts and cogwheels.
+Reading an airship with 409 copycats takes 0.8 ms
+on the server thread, and 2.5 ms the first time.
+
+Known limits: a new material can take 10 minutes to show up, because it does not always count as a change of blocks.
+Copycats do not connect their textures the way a player may have set them.
 
 ## Milestones
 

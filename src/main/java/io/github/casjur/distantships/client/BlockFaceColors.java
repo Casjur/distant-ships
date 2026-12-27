@@ -1,6 +1,8 @@
 package io.github.casjur.distantships.client;
 
 import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.model.LodBlock;
+import io.github.casjur.distantships.model.LodModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +27,7 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 /** Gives the average colour of the texture on each side of a block. Safe to use on any thread. */
 @EventBusSubscriber(modid = DistantShips.MODID, value = Dist.CLIENT)
 final class BlockFaceColors {
-    private static final Map<BlockState, int[]> COLORS = new ConcurrentHashMap<>();
+    private static final Map<LodBlock, int[]> COLORS = new ConcurrentHashMap<>();
 
     /** Where a vertex has its texture coordinates, and how long a vertex is, in {@link BakedQuad#getVertices}. */
     private static final int U_OFFSET = 4;
@@ -35,8 +37,8 @@ final class BlockFaceColors {
     private BlockFaceColors() {}
 
     /** @return the colour as 0xRRGGBB */
-    static int get(BlockState state, Direction face) {
-        return COLORS.computeIfAbsent(state, BlockFaceColors::compute)[face.ordinal()];
+    static int get(LodBlock block, Direction face) {
+        return COLORS.computeIfAbsent(block, BlockFaceColors::compute)[face.ordinal()];
     }
 
     /** Resource packs can change the textures. */
@@ -45,12 +47,14 @@ final class BlockFaceColors {
         COLORS.clear();
     }
 
-    private static int[] compute(BlockState state) {
+    private static int[] compute(LodBlock block) {
+        BlockState state = block.state();
+        ModelData data = ImitatedModelData.get(block, new LodModelView(LodModel.of(block)), BlockPos.ZERO);
         int mapColor = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col;
         int[] colors = new int[Direction.values().length];
         for (Direction face : Direction.values()) {
             try {
-                colors[face.ordinal()] = compute(state, face, mapColor);
+                colors[face.ordinal()] = compute(state, data, face, mapColor);
             } catch (RuntimeException e) {
                 // Models can come from any mod, and some may not work without a level.
                 DistantShips.LOGGER.debug("Using the map colour for the {} side of {}", face, state, e);
@@ -60,10 +64,10 @@ final class BlockFaceColors {
         return colors;
     }
 
-    private static int compute(BlockState state, Direction face, int fallback) {
+    private static int compute(BlockState state, ModelData data, Direction face, int fallback) {
         BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         Average average = new Average();
-        for (BakedQuad quad : quads(model, state, face)) {
+        for (BakedQuad quad : quads(model, state, data, face)) {
             int tint = quad.isTinted()
                     ? Minecraft.getInstance().getBlockColors().getColor(state, null, null, quad.getTintIndex())
                     : -1;
@@ -71,16 +75,16 @@ final class BlockFaceColors {
         }
         if (average.isEmpty()) {
             // Some blocks are drawn by code instead of a model, but still have a texture for their particles.
-            average.add(model.getParticleIcon(ModelData.EMPTY));
+            average.add(model.getParticleIcon(data));
         }
         return average.isEmpty() ? fallback : average.get();
     }
 
-    private static List<BakedQuad> quads(BakedModel model, BlockState state, Direction face) {
+    private static List<BakedQuad> quads(BakedModel model, BlockState state, ModelData data, Direction face) {
         List<BakedQuad> quads =
-                new ArrayList<>(model.getQuads(state, face, RandomSource.create(0), ModelData.EMPTY, null));
+                new ArrayList<>(model.getQuads(state, face, RandomSource.create(0), data, null));
         // Quads that do not touch the side of the block are listed separately.
-        for (BakedQuad quad : model.getQuads(state, null, RandomSource.create(0), ModelData.EMPTY, null)) {
+        for (BakedQuad quad : model.getQuads(state, null, RandomSource.create(0), data, null)) {
             if (quad.getDirection() == face) {
                 quads.add(quad);
             }

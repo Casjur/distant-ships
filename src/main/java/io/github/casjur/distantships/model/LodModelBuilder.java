@@ -24,8 +24,8 @@ public final class LodModelBuilder {
     private final int sizeY;
     private final int sizeZ;
     private final short[] cells;
-    private final List<BlockState> palette = new ArrayList<>();
-    private final Object2IntMap<BlockState> paletteIndices = new Object2IntOpenHashMap<>();
+    private final List<LodBlock> palette = new ArrayList<>();
+    private final Object2IntMap<LodBlock> paletteIndices = new Object2IntOpenHashMap<>();
 
     private LodModelBuilder(BlockSnapshot blocks) {
         this.blocks = blocks;
@@ -58,7 +58,7 @@ public final class LodModelBuilder {
     }
 
     private void fillCells() {
-        Object2IntMap<BlockState> counts = new Object2IntOpenHashMap<>();
+        Object2IntMap<LodBlock> counts = new Object2IntOpenHashMap<>();
         for (int y = 0; y < sizeY; y++) {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {
@@ -72,14 +72,14 @@ public final class LodModelBuilder {
         }
     }
 
-    private void countBlocks(int cellX, int cellY, int cellZ, Object2IntMap<BlockState> counts) {
+    private void countBlocks(int cellX, int cellY, int cellZ, Object2IntMap<LodBlock> counts) {
         BlockPos start = blocks.min().offset(cellX * cellSize, cellY * cellSize, cellZ * cellSize);
         for (int y = 0; y < cellSize; y++) {
             for (int z = 0; z < cellSize; z++) {
                 for (int x = 0; x < cellSize; x++) {
-                    BlockState state = blocks.getBlockState(start.getX() + x, start.getY() + y, start.getZ() + z);
-                    if (isVisible(state)) {
-                        counts.mergeInt(state, 1, Integer::sum);
+                    LodBlock block = blocks.getBlock(start.getX() + x, start.getY() + y, start.getZ() + z);
+                    if (isVisible(block.state())) {
+                        counts.mergeInt(block, 1, Integer::sum);
                     }
                 }
             }
@@ -92,10 +92,10 @@ public final class LodModelBuilder {
                 : LodModel.isLarge(state);
     }
 
-    private static BlockState mostCommon(Object2IntMap<BlockState> counts) {
-        BlockState best = null;
+    private static LodBlock mostCommon(Object2IntMap<LodBlock> counts) {
+        LodBlock best = null;
         int bestCount = 0;
-        for (Object2IntMap.Entry<BlockState> entry : counts.object2IntEntrySet()) {
+        for (Object2IntMap.Entry<LodBlock> entry : counts.object2IntEntrySet()) {
             if (entry.getIntValue() > bestCount) {
                 best = entry.getKey();
                 bestCount = entry.getIntValue();
@@ -104,12 +104,12 @@ public final class LodModelBuilder {
         return best;
     }
 
-    private short paletteEntry(BlockState state) {
-        int entry = paletteIndices.getInt(state);
+    private short paletteEntry(LodBlock block) {
+        int entry = paletteIndices.getInt(block);
         if (entry == LodModel.EMPTY) {
-            palette.add(state);
+            palette.add(block);
             entry = palette.size();
-            paletteIndices.put(state, entry);
+            paletteIndices.put(block, entry);
         }
         return (short) entry;
     }
@@ -118,7 +118,7 @@ public final class LodModelBuilder {
     private void hideCells() {
         boolean[] opaque = new boolean[palette.size() + 1];
         for (int i = 0; i < palette.size(); i++) {
-            opaque[i + 1] = cellSize > 1 || LodModel.isOpaque(palette.get(i));
+            opaque[i + 1] = cellSize > 1 || LodModel.isOpaque(palette.get(i).state());
         }
 
         // The search runs on a grid with one extra cell on every side, so it can go around the model.
@@ -169,7 +169,7 @@ public final class LodModelBuilder {
 
     /** Blocks that were only used by hidden cells are not needed any more. */
     private void removeUnusedBlocks() {
-        List<BlockState> oldPalette = List.copyOf(palette);
+        List<LodBlock> oldPalette = List.copyOf(palette);
         palette.clear();
         paletteIndices.clear();
         for (int i = 0; i < cells.length; i++) {

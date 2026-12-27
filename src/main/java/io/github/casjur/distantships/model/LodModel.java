@@ -20,12 +20,17 @@ import org.joml.Vector3d;
  * @param cells    for each cell, {@link #EMPTY}, {@link #HIDDEN} or the index of its block in the palette plus one
  */
 public record LodModel(
-        BlockPos origin, int cellSize, int sizeX, int sizeY, int sizeZ, List<BlockState> palette, short[] cells) {
+        BlockPos origin, int cellSize, int sizeX, int sizeY, int sizeZ, List<LodBlock> palette, short[] cells) {
     public static final short EMPTY = 0;
     public static final short HIDDEN = -1;
 
     /** How full a cell must be for blocks without a colour on maps. A panel of 3 pixels thick is just enough. */
     private static final double MIN_LARGE_VOLUME = 3 / 16.0;
+
+    /** Makes a model of a single block. */
+    public static LodModel of(LodBlock block) {
+        return new LodModel(BlockPos.ZERO, 1, 1, 1, 1, List.of(block), new short[] {1});
+    }
 
     /** Returns the cell at a position in the grid. Everything outside the grid is empty. */
     public short cell(int x, int y, int z) {
@@ -67,7 +72,7 @@ public record LodModel(
     }
 
     /** Returns the block of a cell that is not empty or hidden. */
-    public BlockState block(short cell) {
+    public LodBlock block(short cell) {
         return palette.get(cell - 1);
     }
 
@@ -85,7 +90,7 @@ public record LodModel(
     public LodModel withoutSmallBlocks() {
         boolean[] isLarge = new boolean[palette.size() + 1];
         for (int i = 0; i < palette.size(); i++) {
-            isLarge[i + 1] = isLarge(palette.get(i));
+            isLarge[i + 1] = isLarge(palette.get(i).state());
         }
         short[] newCells = cells.clone();
         for (int i = 0; i < newCells.length; i++) {

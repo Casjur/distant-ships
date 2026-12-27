@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import net.minecraft.core.Direction;
-import net.minecraft.world.level.block.state.BlockState;
 
 /** Covers the outside of a {@link LodModel} with as few rectangles as is practical. Safe to use on any thread. */
 public final class LodMesher {
@@ -14,7 +13,7 @@ public final class LodMesher {
 
     @FunctionalInterface
     public interface FaceColors {
-        int get(BlockState state, Direction face);
+        int get(LodBlock block, Direction face);
     }
 
     /** @param colors gives the colour of each side of a block, as 0xRRGGBB */

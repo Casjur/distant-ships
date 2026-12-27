@@ -2,6 +2,7 @@ package io.github.casjur.distantships.client;
 
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.casjur.distantships.model.LodBlock;
 import io.github.casjur.distantships.model.LodLight;
 import io.github.casjur.distantships.model.LodModel;
 import java.util.List;
@@ -11,6 +12,7 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,6 +30,7 @@ final class DetailedMesher {
     private static final float SHADOW = 0.2f;
 
     private final LodModel model;
+    private final LodModelView blocks;
     private final LodLight light;
     private final BufferBuilder builder;
     private final PoseStack pose = new PoseStack();
@@ -38,6 +41,7 @@ final class DetailedMesher {
 
     private DetailedMesher(LodModel model, BufferBuilder builder) {
         this.model = model;
+        this.blocks = new LodModelView(model);
         this.light = LodLight.of(model);
         this.builder = builder;
     }
@@ -55,23 +59,26 @@ final class DetailedMesher {
         }
     }
 
-    private void addBlock(BlockState state, int x, int y, int z) {
+    private void addBlock(LodBlock block, int x, int y, int z) {
+        BlockState state = block.state();
         BakedModel shape = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         long seed = state.getSeed(model.origin().offset(x, y, z));
+        ModelData data = ImitatedModelData.get(block, blocks, new BlockPos(x, y, z));
         pose.pushPose();
         pose.translate(x, y, z);
         for (Direction side : DIRECTIONS) {
             if (isSideVisible(state, x, y, z, side)) {
-                addQuads(state, quads(shape, state, side, seed), x, y, z, side);
+                addQuads(state, quads(shape, state, data, side, seed), x, y, z, side);
             }
         }
-        addQuads(state, quads(shape, state, null, seed), x, y, z, null);
+        addQuads(state, quads(shape, state, data, null, seed), x, y, z, null);
         pose.popPose();
     }
 
-    private List<BakedQuad> quads(BakedModel shape, BlockState state, @Nullable Direction side, long seed) {
+    private List<BakedQuad> quads(
+            BakedModel shape, BlockState state, ModelData data, @Nullable Direction side, long seed) {
         random.setSeed(seed);
-        return shape.getQuads(state, side, random, ModelData.EMPTY, null);
+        return shape.getQuads(state, side, random, data, null);
     }
 
     private boolean isSideVisible(BlockState state, int x, int y, int z, Direction side) {
@@ -79,7 +86,7 @@ final class DetailedMesher {
         if (neighbor <= LodModel.EMPTY) {
             return neighbor == LodModel.EMPTY;
         }
-        BlockState neighborState = model.block(neighbor);
+        BlockState neighborState = model.block(neighbor).state();
         return !LodModel.isOpaque(neighborState) && !state.skipRendering(neighborState, side);
     }
 
@@ -136,7 +143,7 @@ final class DetailedMesher {
 
     private boolean isOpaque(int x, int y, int z) {
         short cell = model.cell(x, y, z);
-        return cell == LodModel.HIDDEN || cell > LodModel.EMPTY && LodModel.isOpaque(model.block(cell));
+        return cell == LodModel.HIDDEN || cell > LodModel.EMPTY && LodModel.isOpaque(model.block(cell).state());
     }
 
     private static int outward(int coordinate) {

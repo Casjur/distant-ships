@@ -62,7 +62,7 @@ public final class LodLight {
         for (int i = 0; i < block.length; i++) {
             short cell = model.cells()[i];
             if (cell > LodModel.EMPTY) {
-                block[i] = (byte) model.block(cell).getLightEmission();
+                block[i] = (byte) model.block(cell).state().getLightEmission();
                 if (block[i] > 0) {
                     queue.enqueue(i);
                 }
@@ -115,6 +115,6 @@ public final class LodLight {
     }
 
     private boolean isOpaque(short cell) {
-        return cell == LodModel.HIDDEN || cell > LodModel.EMPTY && LodModel.isOpaque(model.block(cell));
+        return cell == LodModel.HIDDEN || cell > LodModel.EMPTY && LodModel.isOpaque(model.block(cell).state());
     }
 }

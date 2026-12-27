@@ -6,11 +6,14 @@ import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -22,13 +25,17 @@ import net.minecraft.world.level.chunk.PalettedContainer;
  * @param min      the lowest corner of the blocks, in the coordinates of Sable's plot
  * @param max      the highest corner of the blocks, inclusive
  * @param sections the blocks, by {@link SectionPos#asLong(int, int, int)}
+ * @param data     what blocks like copycats imitate, by {@link BlockPos#asLong}
  */
-public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedContainer<BlockState>> sections) {
+public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedContainer<BlockState>> sections,
+        Long2ObjectMap<CompoundTag> data) {
     /** Copies the blocks of a sub-level. Must be called on the thread that owns its level. */
     public static BlockSnapshot of(SubLevel subLevel) {
         Long2ObjectMap<PalettedContainer<BlockState>> sections = new Long2ObjectOpenHashMap<>();
+        Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
         for (PlotChunkHolder holder : subLevel.getPlot().getLoadedChunks()) {
             LevelChunk chunk = holder.getChunk();
+            chunk.getBlockEntities().forEach((pos, blockEntity) -> addData(data, pos, blockEntity));
             for (int i = 0; i < chunk.getSectionsCount(); i++) {
                 LevelChunkSection section = chunk.getSection(i);
                 if (!section.hasOnlyAir()) {
@@ -43,12 +50,13 @@ public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedC
         return new BlockSnapshot(
                 new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ()),
                 new BlockPos(bounds.maxX(), bounds.maxY(), bounds.maxZ()),
-                sections);
+                sections, data);
     }
 
     /** Copies all blocks between two corners. Must be called on the thread that owns them. */
     public static BlockSnapshot of(BlockGetter blocks, BlockPos min, BlockPos max) {
         Long2ObjectMap<PalettedContainer<BlockState>> sections = new Long2ObjectOpenHashMap<>();
+        Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
         for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
             BlockState state = blocks.getBlockState(pos);
             if (!state.isAir()) {
@@ -57,9 +65,20 @@ public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedC
                                 PalettedContainer.Strategy.SECTION_STATES))
                         .set(SectionPos.sectionRelative(pos.getX()), SectionPos.sectionRelative(pos.getY()),
                                 SectionPos.sectionRelative(pos.getZ()), state);
+                if (state.hasBlockEntity()) {
+                    addData(data, pos, blocks.getBlockEntity(pos));
+                }
             }
         }
-        return new BlockSnapshot(min, max, sections);
+        return new BlockSnapshot(min, max, sections, data);
+    }
+
+    private static void addData(
+            Long2ObjectMap<CompoundTag> data, BlockPos pos, @Nullable BlockEntity blockEntity) {
+        CompoundTag imitated = ImitatedBlocks.of(blockEntity);
+        if (imitated != null) {
+            data.put(pos.asLong(), imitated);
+        }
     }
 
     /** Returns a number that is practically always different if the blocks are. Only valid until the game stops. */
@@ -74,7 +93,14 @@ public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedC
             // Adding makes the order of the sections irrelevant.
             result += hash;
         }
+        for (Long2ObjectMap.Entry<CompoundTag> entry : data.long2ObjectEntrySet()) {
+            result += HashCommon.mix(entry.getLongKey() * 31 + entry.getValue().hashCode());
+        }
         return result;
+    }
+
+    LodBlock getBlock(int x, int y, int z) {
+        return new LodBlock(getBlockState(x, y, z), data.isEmpty() ? null : data.get(BlockPos.asLong(x, y, z)));
     }
 
     public BlockState getBlockState(int x, int y, int z) {
