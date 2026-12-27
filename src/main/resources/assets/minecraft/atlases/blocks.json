@@ -1,0 +1,164 @@
+{
+  "sources": [
+    {
+      "type": "single",
+      "resource": "minecraft:entity/chest/normal"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/chest/normal_left"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/chest/normal_right"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/chest/trapped"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/chest/trapped_left"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/chest/trapped_right"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/chest/ender"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/white"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/orange"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/magenta"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/light_blue"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/yellow"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/lime"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/pink"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/gray"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/light_gray"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/cyan"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/purple"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/blue"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/brown"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/green"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/red"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/bed/black"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_white"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_orange"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_magenta"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_light_blue"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_yellow"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_lime"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_pink"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_gray"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_light_gray"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_cyan"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_purple"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_blue"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_brown"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_green"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_red"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/shulker/shulker_black"
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -21,7 +22,8 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 /**
  * Draws a model with the real shapes and textures of its blocks, for models that are nearby. Safe to use on any thread.
  *
- * <p>Only for models with cells of one block. What a block entity draws itself, such as a turning shaft, is missing.
+ * <p>Only for models with cells of one block. Most things that a block entity draws itself, such as water wheels, are
+ * missing.
  */
 final class DetailedMesher {
     private static final Direction[] DIRECTIONS = Direction.values();
@@ -35,6 +37,7 @@ final class DetailedMesher {
     private final BufferBuilder builder;
     private final PoseStack pose = new PoseStack();
     private final RandomSource random = RandomSource.create();
+    private final FurnitureShapes furnitureShapes = new FurnitureShapes();
 
     private final float[] cornerBrightness = new float[4];
     private final int[] cornerLight = new int[4];
@@ -61,11 +64,17 @@ final class DetailedMesher {
 
     private void addBlock(LodBlock block, int x, int y, int z) {
         BlockState state = block.state();
-        BakedModel shape = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
+        BakedModel shape = BlockShapes.get(block);
         long seed = state.getSeed(model.origin().offset(x, y, z));
         ModelData data = ImitatedModelData.get(block, blocks, new BlockPos(x, y, z));
         pose.pushPose();
         pose.translate(x, y, z);
+        TextureAtlasSprite furniture = FurnitureShapes.texture(state);
+        if (furniture != null) {
+            furnitureShapes.draw(state, furniture, pose, builder, lightInside(x, y, z));
+            pose.popPose();
+            return;
+        }
         for (Direction side : DIRECTIONS) {
             if (isSideVisible(state, x, y, z, side)) {
                 addQuads(state, quads(shape, state, data, side, seed), x, y, z, side);
@@ -96,7 +105,7 @@ final class DetailedMesher {
             for (int corner = 0; corner < 4; corner++) {
                 if (side == null) {
                     cornerBrightness[corner] = 1;
-                    cornerLight[corner] = LightTexture.pack(light.block(x, y, z), light.sky(x, y, z));
+                    cornerLight[corner] = lightInside(x, y, z);
                 } else {
                     lightCorner(quad, corner, x, y, z, side);
                 }
@@ -108,6 +117,10 @@ final class DetailedMesher {
             builder.putBulkData(pose.last(), quad, cornerBrightness, (tint >> 16 & 255) / 255f,
                     (tint >> 8 & 255) / 255f, (tint & 255) / 255f, 1, cornerLight, OverlayTexture.NO_OVERLAY, false);
         }
+    }
+
+    private int lightInside(int x, int y, int z) {
+        return LightTexture.pack(light.block(x, y, z), light.sky(x, y, z));
     }
 
     /** Averages the light of the four cells that touch the corner, on the outside of the side. */

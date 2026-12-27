@@ -54,7 +54,7 @@ final class BlockFaceColors {
         int[] colors = new int[Direction.values().length];
         for (Direction face : Direction.values()) {
             try {
-                colors[face.ordinal()] = compute(state, data, face, mapColor);
+                colors[face.ordinal()] = compute(block, data, face, mapColor);
             } catch (RuntimeException e) {
                 // Models can come from any mod, and some may not work without a level.
                 DistantShips.LOGGER.debug("Using the map colour for the {} side of {}", face, state, e);
@@ -64,9 +64,15 @@ final class BlockFaceColors {
         return colors;
     }
 
-    private static int compute(BlockState state, ModelData data, Direction face, int fallback) {
-        BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
+    private static int compute(LodBlock block, ModelData data, Direction face, int fallback) {
+        BlockState state = block.state();
+        BakedModel model = BlockShapes.get(block);
         Average average = new Average();
+        TextureAtlasSprite furniture = FurnitureShapes.texture(state);
+        if (furniture != null) {
+            average.add(furniture);
+            return average.isEmpty() ? fallback : average.get();
+        }
         for (BakedQuad quad : quads(model, state, data, face)) {
             int tint = quad.isTinted()
                     ? Minecraft.getInstance().getBlockColors().getColor(state, null, null, quad.getTintIndex())
