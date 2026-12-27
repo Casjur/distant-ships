@@ -18,12 +18,15 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -40,6 +43,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import org.joml.Vector3d;
 
 /** Receives models from the server and shows them while Sable does not show the sub-level itself. */
 @EventBusSubscriber(modid = DistantShips.MODID, value = Dist.CLIENT)
@@ -64,9 +68,10 @@ final class DistantModels {
         LodPose pose = payload.pose();
         DistantModel model = MODELS.get(pose.networkId());
         if (model == null) {
-            model = new DistantModel(payload.subLevelId(), pose, Util.getMillis());
+            model = new DistantModel(payload.subLevelId(), payload.group(), pose, Util.getMillis());
             MODELS.put(pose.networkId(), model);
         } else {
+            model.setGroup(payload.group());
             model.motion().moveTo(pose, Util.getMillis());
         }
         loadModel(model, payload);
@@ -168,7 +173,6 @@ final class DistantModels {
             return;
         }
 
-        ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
         double maxDistance = maxDrawDistance();
         long now = Util.getMillis();
         Vec3 camera = event.getCamera().getPosition();
@@ -176,12 +180,12 @@ final class DistantModels {
                 event.getProjectionMatrix().m11() * Minecraft.getInstance().getWindow().getHeight() / 2;
         STILL_MODELS.update(MODELS.values(), camera, pixelsPerBlockAtOneBlock, now);
 
+        Set<DistantModel> hidden = findShownBySable(level, now);
+        followConnected(hidden, now);
+
         Set<DistantModel> separate = new HashSet<>();
-        Set<DistantModel> hidden = new HashSet<>();
         for (DistantModel model : MODELS.values()) {
-            if (isShownBySable(container, model.subLevelId())) {
-                hidden.add(model);
-            } else if (model.updateTexturedMesh(
+            if (!hidden.contains(model) && model.updateTexturedMesh(
                     camera, pixelsPerBlockAtOneBlock, now, DistantModels::loadTexturedMesh)) {
                 separate.add(model);
             }
@@ -210,10 +214,43 @@ final class DistantModels {
                 : Minecraft.getInstance().gameRenderer.getRenderDistance() * 0.6;
     }
 
-    private static boolean isShownBySable(ClientSubLevelContainer container, UUID subLevelId) {
-        return container != null
-                && container.getSubLevel(subLevelId) instanceof ClientSubLevel subLevel
-                && subLevel.isFinalized();
+    /** Returns the models that must be hidden, because the sub-level itself is visible. */
+    private static Set<DistantModel> findShownBySable(ClientLevel level, long nowMillis) {
+        Set<DistantModel> shown = new HashSet<>();
+        ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null) {
+            return shown;
+        }
+        for (DistantModel model : MODELS.values()) {
+            if (container.getSubLevel(model.subLevelId()) instanceof ClientSubLevel subLevel
+                    && subLevel.isFinalized()) {
+                model.followReal(subLevel.renderPose(), nowMillis);
+                shown.add(model);
+            }
+        }
+        return shown;
+    }
+
+    /**
+     * Sable decides for each sub-level whether a player can see it, so only half of a dragon may be there. The models
+     * of the other half follow the nearest segment that is.
+     */
+    private static void followConnected(Set<DistantModel> shownBySable, long nowMillis) {
+        Map<UUID, List<DistantModel>> shownByGroup =
+                shownBySable.stream().collect(Collectors.groupingBy(DistantModel::group));
+        if (shownByGroup.isEmpty()) {
+            return;
+        }
+        for (DistantModel model : MODELS.values()) {
+            List<DistantModel> connected = shownByGroup.get(model.group());
+            if (connected != null && !shownBySable.contains(model)) {
+                Vector3d center = model.motion().center(nowMillis);
+                connected.stream()
+                        .min(Comparator.comparingDouble(
+                                other -> other.motion().center(nowMillis).distanceSquared(center)))
+                        .ifPresent(model::follow);
+            }
+        }
     }
 
     private record Result(LodAssembly model, List<List<LodLevel>> levels) {}

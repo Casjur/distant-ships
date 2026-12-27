@@ -1,5 +1,6 @@
 package io.github.casjur.distantships.client;
 
+import dev.ryanhcode.sable.companion.math.Pose3dc;
 import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPose;
@@ -22,9 +23,16 @@ final class DistantModel implements AutoCloseable {
     private static final int MAX_COMBINABLE_QUADS = 2000;
     /** Parts that look smaller than this are not drawn. */
     private static final double MIN_PART_PIXELS = 4;
+    /** How long it takes to go back to the position from the server after following a real sub-level. */
+    private static final double FOLLOW_FADE_MILLIS = 1000;
 
     private final UUID subLevelId;
     private final LodMotion motion;
+    /** The same for all sub-levels that are connected to each other. */
+    private UUID group;
+    /** How far the real sub-level, or one that it is connected to, was ahead of the motion when it was last seen. */
+    private final Vector3d lead = new Vector3d();
+    private long leadMillis;
     /** The number of models that were received, to recognise ones that are finished too late. */
     private int modelRequests;
     private int version;
@@ -39,10 +47,13 @@ final class DistantModel implements AutoCloseable {
     private LodPiece body;
     private List<DistantPart> parts = List.of();
     private Vector3d halfSize = new Vector3d();
+    /** The middle of the body in the coordinates of Sable's plot. */
+    private Vector3d plotCenter = new Vector3d();
     private boolean isTexturedMeshRequested;
 
-    DistantModel(UUID subLevelId, LodPose pose, long nowMillis) {
+    DistantModel(UUID subLevelId, UUID group, LodPose pose, long nowMillis) {
         this.subLevelId = subLevelId;
+        this.group = group;
         this.motion = new LodMotion(pose, nowMillis);
     }
 
@@ -50,8 +61,39 @@ final class DistantModel implements AutoCloseable {
         return subLevelId;
     }
 
+    UUID group() {
+        return group;
+    }
+
+    void setGroup(UUID newGroup) {
+        group = newGroup;
+    }
+
     LodMotion motion() {
         return motion;
+    }
+
+    /**
+     * Remembers how far the real sub-level is ahead. Positions from the server are always a bit late, so without this,
+     * a moving sub-level would jump back when its model appears.
+     */
+    void followReal(Pose3dc realPose, long nowMillis) {
+        if (body != null) {
+            realPose.transformPosition(plotCenter, lead).sub(motion.center(nowMillis));
+            leadMillis = nowMillis;
+        }
+    }
+
+    /** Stays next to a connected sub-level that is really there, so there is no gap between them. */
+    void follow(DistantModel other) {
+        lead.set(other.lead);
+        leadMillis = other.leadMillis;
+    }
+
+    /** Where to draw the middle of the body. */
+    Vector3d center(long nowMillis) {
+        double fade = Math.max(0, 1 - (nowMillis - leadMillis) / FOLLOW_FADE_MILLIS);
+        return motion.center(nowMillis).fma(fade, lead);
     }
 
     /** Goes up when the model changes, moves or is removed. */
@@ -119,6 +161,8 @@ final class DistantModel implements AutoCloseable {
         halfSize = new Vector3d(model.body().sizeX(), model.body().sizeY(), model.body().sizeZ())
                 .mul(model.body().cellSize() / 2.0);
 
+        plotCenter = model.body().center();
+
         List<DistantPart> newParts = new ArrayList<>();
         if (partMotions.size() == model.parts().size()) {
             for (int i = 0; i < partMotions.size(); i++) {
@@ -159,7 +203,7 @@ final class DistantModel implements AutoCloseable {
             return;
         }
 
-        Vector3d center = motion.center(nowMillis).sub(camera.x, camera.y, camera.z);
+        Vector3d center = center(nowMillis).sub(camera.x, camera.y, camera.z);
         double distance = Math.max(center.length(), 1);
         double pixelsPerBlock = pixelsPerBlockAtOneBlock / distance;
         double shrink = shrinkFactor(distance, maxDistance);
@@ -207,7 +251,7 @@ final class DistantModel implements AutoCloseable {
         if (body == null) {
             return false;
         }
-        double distance = Math.max(motion.center(nowMillis).distance(camera.x, camera.y, camera.z), 1);
+        double distance = Math.max(center(nowMillis).distance(camera.x, camera.y, camera.z), 1);
         double pixelsPerBlock = pixelsPerBlockAtOneBlock / distance;
         if (pixelsPerBlock >= LodPiece.MIN_TEXTURED_PIXELS) {
             if (!isTexturedMeshRequested) {

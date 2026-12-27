@@ -10,7 +10,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class LodPayloads {
     /** Change this when the messages change. A client with another version can join, but gets no models. */
-    private static final String VERSION = "4";
+    private static final String VERSION = "5";
 
     private LodPayloads() {}
 

@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -164,7 +165,7 @@ public final class PlayerView {
     }
 
     private boolean isNewModelDue(KnownSubLevel subLevel, Sent last, double distance) {
-        return last.modelVersion != subLevel.modelVersion()
+        return (last.modelVersion != subLevel.modelVersion() || !last.group.equals(subLevel.group()))
                 && (distance < SLOW_MODEL_DISTANCE || updates - last.modelUpdate >= UPDATES_BETWEEN_SLOW_MODELS);
     }
 
@@ -213,8 +214,8 @@ public final class PlayerView {
             }
             bytes += size;
             iterator.remove();
-            out.accept(new LodModelPayload(
-                    subLevel.id(), subLevel.networkPose(), subLevel.model(), subLevel.partMotions()));
+            out.accept(new LodModelPayload(subLevel.id(), subLevel.group(), subLevel.networkPose(), subLevel.model(),
+                    subLevel.partMotions()));
             Sent now = new Sent(subLevel, updates);
             sent.put(subLevel, now);
             movable.add(now);
@@ -241,6 +242,7 @@ public final class PlayerView {
         private final KnownSubLevel subLevel;
         private final int modelVersion;
         private final int modelUpdate;
+        private final UUID group;
         private LodPose pose;
         private List<LodPartMotion> partMotions;
 
@@ -248,6 +250,7 @@ public final class PlayerView {
             this.subLevel = subLevel;
             modelVersion = subLevel.modelVersion();
             modelUpdate = update;
+            group = subLevel.group();
             pose = subLevel.networkPose();
             partMotions = subLevel.partMotions();
         }

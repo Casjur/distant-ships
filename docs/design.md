@@ -199,12 +199,28 @@ Models with textures and larger ones that move are still drawn separately.
 
 Builds can have hundreds of moving parts, such as a dragon with many segments. There are two kinds.
 
-**Connected sub-levels**, for example joined by swivel bearings, ropes or springs. Each one already gets its own
-model and position. Sable can list everything a sub-level is connected to, so the whole group can be handled as one:
+**Connected sub-levels**, for example joined by swivel bearings, ropes or springs. Each one has its own model and
+position. Sable can list everything a sub-level is connected to, and those get the same group. Clients know the group:
 
-- Its parts are shown, hidden and sent together, so a dragon never loses its head halfway.
-- Parts are sent relative to the main part, in one message, and only when they move.
-- Parts that would look smaller than a few pixels are skipped.
+- Sable decides for each sub-level whether a player is close enough. At the edge of its range, one half of a dragon can be
+  real while the other half is a model. Models are always a bit late, so the client measures how far the real half is
+  ahead, and moves the models of the other half by the same distance.
+- When Sable stops showing a sub-level, its model starts at that same distance, and goes back to the position from the
+  server within a second. This is also done for sub-levels that are not connected.
+
+Measured with a dragon of 7 sub-levels that flies at 10 blocks per second:
+
+| | Before | After |
+|---|---|---|
+| Gap between a real and a model segment | 4.2 blocks | 0.1 blocks |
+| Jump when Sable stops showing a segment | 3.6 blocks | 0.3 blocks |
+
+Sending a whole group in one message, with positions relative to a main part, was planned but is not needed. Positions of
+one player's update already arrive in the same message, and small segments are cheap to send and draw.
+
+Known limits: springs and ropes between sub-levels are not shown. Sable also hides springs from a short distance. The
+rotation of a model is still late when it replaces a real sub-level that turns. While a group is around 1000 or 2000
+blocks away, its nearest half can get more position updates than the rest.
 
 **Contraptions**, such as propellers. Sable gives access to their blocks and their position within the sub-level, without
 needing Create. Each becomes a part with its own mesh, stored together with the model of the sub-level:
@@ -229,7 +245,7 @@ shows up after a minute, like other changes to blocks.
 1. Done: draw a simplified model of a real sub-level in singleplayer, following its position and rotation.
 2. Done: the server's list of sub-levels, including unloaded ones.
 3. Done: networking, tested on a local dedicated server.
-4. Moving parts: contraptions are done, connected sub-levels are not.
+4. Done: moving parts, both contraptions and connected sub-levels. Springs and ropes are not shown.
 5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
 6. Done: large numbers of sub-levels, up to tens of thousands.
 7. Go through the modded blocks of the pack, to find ones that look wrong or are missing on models.

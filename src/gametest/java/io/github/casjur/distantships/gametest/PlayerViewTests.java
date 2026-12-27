@@ -17,6 +17,7 @@ import io.github.casjur.distantships.server.SubLevelStore;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -204,6 +205,20 @@ public class PlayerViewTests {
         helper.assertValueEqual(received.networkId(), 300, "network id");
         helper.assertValueEqual(received.center(), pose.center(), "center");
         helper.assertTrue(received.rotation().equals(pose.rotation(), 0.001f), "The rotation changed");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void modelSurvivesTheNetwork(GameTestHelper helper) {
+        LodPose pose = new LodPose(5, new Vector3d(1, 2, 3), new Quaternionf());
+        LodModelPayload payload =
+                new LodModelPayload(UUID.randomUUID(), UUID.randomUUID(), pose, new byte[] {1, 2}, List.of());
+        ByteBuf buffer = Unpooled.buffer();
+        LodModelPayload.STREAM_CODEC.encode(buffer, payload);
+        LodModelPayload copy = LodModelPayload.STREAM_CODEC.decode(buffer);
+        helper.assertValueEqual(copy.subLevelId(), payload.subLevelId(), "id");
+        helper.assertValueEqual(copy.group(), payload.group(), "group");
+        helper.assertTrue(Arrays.equals(copy.model(), payload.model()), "The model is different");
         helper.succeed();
     }
 
