@@ -1,0 +1,74 @@
+package io.github.casjur.distantships.gametest;
+
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.server.KnownSubLevel;
+import io.github.casjur.distantships.server.SubLevelStore;
+import java.util.Arrays;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(DistantShips.MODID)
+@PrefixGameTestTemplate(false)
+public class SubLevelStoreTests {
+    @GameTest(template = "empty")
+    public static void unloadedSubLevelIsRemembered(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, subLevel), "There is no model yet"))
+                .thenExecute(() -> remove(helper, subLevel, SubLevelRemovalReason.UNLOADED))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    helper.assertTrue(hasModel(store, subLevel), "The sub-level was forgotten");
+                    store.forget(subLevel.getUniqueId());
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
+    public static void deletedSubLevelIsForgotten(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, subLevel), "There is no model yet"))
+                .thenExecute(() -> remove(helper, subLevel, SubLevelRemovalReason.REMOVED))
+                .thenIdle(5)
+                .thenExecute(() -> helper.assertTrue(
+                        store.find(subLevel.getUniqueId()) == null, "The sub-level is still remembered"))
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
+    public static void storeSurvivesSaving(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, subLevel), "There is no model yet"))
+                .thenExecute(() -> {
+                    CompoundTag tag = store.save(new CompoundTag(), helper.getLevel().registryAccess());
+                    KnownSubLevel before = store.find(subLevel.getUniqueId());
+                    KnownSubLevel after = SubLevelStore.load(helper.getLevel(), tag).find(subLevel.getUniqueId());
+                    helper.assertTrue(after != null, "The sub-level was not saved");
+                    helper.assertValueEqual(after.pose().toString(), before.pose().toString(), "pose");
+                    helper.assertValueEqual(after.group(), before.group(), "group");
+                    helper.assertTrue(Arrays.equals(after.model(), before.model()), "The model changed");
+                    remove(helper, subLevel, SubLevelRemovalReason.REMOVED);
+                })
+                .thenSucceed();
+    }
+
+    private static boolean hasModel(SubLevelStore store, ServerSubLevel subLevel) {
+        KnownSubLevel known = store.find(subLevel.getUniqueId());
+        return known != null && known.model() != null;
+    }
+
+    private static void remove(GameTestHelper helper, ServerSubLevel subLevel, SubLevelRemovalReason reason) {
+        SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(subLevel, reason);
+    }
+}

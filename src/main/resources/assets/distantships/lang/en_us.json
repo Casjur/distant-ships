@@ -1,5 +1,6 @@
 {
   "commands.distantships.preview.off": "LOD preview is off",
   "commands.distantships.preview.on": "Showing simplified models of %s sub-levels",
-  "commands.distantships.preview.sub_level": "%s: %s x %s x %s cells of %s blocks wide, %s faces"
+  "commands.distantships.preview.sub_level": "%s: %s x %s x %s cells of %s blocks wide, %s faces",
+  "commands.distantships.status": "%s sub-levels known, of which %s loaded, in %s groups. Their models take up %s KB."
 }

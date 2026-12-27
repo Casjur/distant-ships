@@ -48,10 +48,26 @@ Measured on an airship of 95 x 64 x 45 blocks:
 |---|---|
 | Copying the blocks, on the server or client thread | 0.4 ms |
 | Building the model and mesh, on another thread | 25 ms |
-| Cells after compression, without the list of blocks | 2.4 KB |
+| Model after compression | 4 KB |
 | Rectangles to draw | about 1,800 |
 
 `/distantships preview` shows the models above the real sub-levels, to compare them.
+
+## The server's list
+
+`SubLevelStore` holds the last known position, group and compressed model of every sub-level, and is saved with the
+world. `SubLevelRecorder` keeps it up to date:
+
+- Sable tells when a sub-level is loaded, unloaded or deleted. Only a deleted one is forgotten.
+- Sable does not tell when blocks change. Loaded sub-levels are checked again every 30 seconds, at most one per
+  tick, so many sub-levels make the checks less frequent instead of making ticks slower.
+- An unloading sub-level is checked right away, because its blocks are gone afterwards.
+- Connected sub-levels get the same group.
+
+`/distantships status` shows operators what the server remembers.
+
+Known limits: sub-levels that were unloaded before the mod was installed are unknown until they load once, and
+sub-levels that are deleted while the mod is not installed stay in the list.
 
 ## Moving parts
 
@@ -71,7 +87,7 @@ Exact angles do not matter from far away, so the client can keep a part spinning
 ## Milestones
 
 1. Done: draw a simplified model of a real sub-level in singleplayer, following its position and rotation.
-2. The server's list of sub-levels, including unloaded ones.
+2. Done: the server's list of sub-levels, including unloaded ones.
 3. Moving parts: contraptions and connected sub-levels.
 4. Networking, tested on a local dedicated server.
 5. Blending with Voxy's terrain and with Iris shaders.
