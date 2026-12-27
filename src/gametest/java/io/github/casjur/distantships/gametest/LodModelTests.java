@@ -83,6 +83,15 @@ public class LodModelTests {
     }
 
     @GameTest(template = "empty")
+    public static void fingerprintNoticesChanges(GameTestHelper helper) {
+        long before = stoneCube(20, pos -> true).fingerprint();
+        helper.assertValueEqual(stoneCube(20, pos -> true).fingerprint(), before, "fingerprint of the same blocks");
+        helper.assertTrue(stoneCube(20, pos -> !pos.equals(new BlockPos(3, 17, 5))).fingerprint() != before,
+                "The missing block was not noticed");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void realSubLevelCanBeRead(GameTestHelper helper) {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         LodModel model = LodModelBuilder.build(BlockSnapshot.of(subLevel));

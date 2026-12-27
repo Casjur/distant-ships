@@ -38,18 +38,24 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 
 ## The model
 
-A model is a grid of cells. A cell is one block wide for small sub-levels and doubles in size until the longest side
-fits in 64 cells. Each cell holds its most common block. Cells that cannot be seen from outside are
-filled, so interiors cost nothing to draw.
+A model is a grid of cells. A cell is one block wide, or larger if the bounding box of the sub-level is more than
+2,000,000 blocks. Each cell holds its most common block. Cells that cannot be seen from outside are marked as hidden.
+That makes models smaller, and players with a modified client cannot see what is inside.
+
+The server only makes the most detailed version. The client makes the simpler ones itself, each with cells twice as
+wide, and draws the simplest one whose cells are at least a pixel wide on the screen. The colour of a cell is the average
+colour of the block's texture on that side.
 
 Measured on an airship of 95 x 64 x 45 blocks:
 
 | | |
 |---|---|
-| Copying the blocks, on the server or client thread | 0.4 ms |
-| Building the model and mesh, on another thread | 25 ms |
-| Model after compression | 4 KB |
-| Rectangles to draw | about 1,800 |
+| Copying the blocks, on the server thread | 0.3 ms |
+| Checking whether they changed, on another thread | 3 ms |
+| Building the model, on another thread | 20 to 30 ms |
+| Model after compression | 11 KB |
+| Making all levels, on another thread of the client | 17 ms |
+| Rectangles to draw, from the most to the least detailed level | 11,800, 3,000, 760, 190 and 50 |
 
 `/distantships preview` shows the models above the real sub-levels, to compare them.
 
@@ -60,7 +66,8 @@ world. `SubLevelRecorder` keeps it up to date:
 
 - Sable tells when a sub-level is loaded, unloaded or deleted. Only a deleted one is forgotten.
 - Sable does not tell when blocks change. Loaded sub-levels are checked again every 30 seconds, at most one per
-  tick, so many sub-levels make the checks less frequent instead of making ticks slower.
+  tick, so many sub-levels make the checks less frequent instead of making ticks slower. A model is only built again if the
+  blocks changed, and only sent again if the change is visible from outside.
 - An unloading sub-level is checked right away, because its blocks are gone afterwards.
 - Connected sub-levels get the same group.
 
@@ -118,6 +125,6 @@ Exact angles do not matter from far away, so the client can keep a part spinning
 
 - How to share depth with Voxy, so terrain hides the models behind it.
 - How to work next to SSRD, which extends the range of full sub-levels.
-- Whether to take colours from block textures instead of map colours. The client would work out the average colour
-  of each side of a block once, so drawing would cost the same. It may split some rectangles into more pieces.
+- How to handle fog and lighting. Models have to look right with every shader and render distance, like Voxy does.
+- Whether to add soft shadows in corners. Without them, large surfaces of one block look flat.
 - How small a part must look before it is no longer worth sending or drawing.

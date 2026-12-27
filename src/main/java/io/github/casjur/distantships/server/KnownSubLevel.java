@@ -30,6 +30,8 @@ public final class KnownSubLevel {
     private int modelVersion;
     /** The number of times that a new model was started, to recognise models that are finished too late. */
     private int modelRequests;
+    /** Identifies the blocks that the model was made from, or 0 if that is not known. */
+    private long fingerprint;
 
     /** The pose as it was when {@link #networkPose} was made. */
     private final Pose3d sentPose = new Pose3d();
@@ -92,13 +94,21 @@ public final class KnownSubLevel {
         group = newGroup;
     }
 
+    long fingerprint() {
+        return fingerprint;
+    }
+
     int requestModel() {
         return ++modelRequests;
     }
 
     /** Sets the model, unless a newer one was requested in the meantime. */
-    void finishModel(int request, byte[] newModel, Vector3dc newCenter) {
-        if (request == modelRequests && !Arrays.equals(model, newModel)) {
+    void finishModel(int request, long newFingerprint, byte[] newModel, Vector3dc newCenter) {
+        if (request != modelRequests) {
+            return;
+        }
+        fingerprint = newFingerprint;
+        if (!Arrays.equals(model, newModel)) {
             model = newModel;
             modelCenter.set(newCenter);
             modelVersion++;

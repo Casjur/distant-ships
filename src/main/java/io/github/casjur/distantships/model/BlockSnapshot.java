@@ -3,10 +3,12 @@ package io.github.casjur.distantships.model;
 import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -41,6 +43,21 @@ public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedC
                 new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ()),
                 new BlockPos(bounds.maxX(), bounds.maxY(), bounds.maxZ()),
                 sections);
+    }
+
+    /** Returns a number that is practically always different if the blocks are. Only valid until the game stops. */
+    public long fingerprint() {
+        long result = min.asLong() * 31 + max.asLong();
+        for (Long2ObjectMap.Entry<PalettedContainer<BlockState>> section : sections.long2ObjectEntrySet()) {
+            long hash = section.getLongKey();
+            for (int i = 0; i < LevelChunkSection.SECTION_SIZE; i++) {
+                int block = Block.getId(section.getValue().get(i & 15, i >> 8, i >> 4 & 15));
+                hash = HashCommon.mix(hash + block);
+            }
+            // Adding makes the order of the sections irrelevant.
+            result += hash;
+        }
+        return result;
     }
 
     public BlockState getBlockState(int x, int y, int z) {

@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import javax.annotation.Nullable;
 import net.minecraft.Util;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -98,19 +99,35 @@ final class SubLevelRecorder implements SubLevelObserver {
 
         KnownSubLevel known = SubLevelStore.get(level).update(subLevel);
         int request = known.requestModel();
+        long lastFingerprint = known.fingerprint();
         CompletableFuture
-                .supplyAsync(() -> {
-                    LodModel model = LodModelBuilder.build(snapshot);
-                    return new Result(LodModelCodec.encode(model), model.center());
-                }, Util.backgroundExecutor())
+                .supplyAsync(() -> makeModel(snapshot, lastFingerprint), Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
-                    known.finishModel(request, result.model(), result.center());
-                    SubLevelStore.get(level).setDirty();
+                    if (result != null) {
+                        known.finishModel(request, result.fingerprint(), result.model(), result.center());
+                        SubLevelStore.get(level).setDirty();
+                    }
                 }, level.getServer())
                 .exceptionally(error -> {
                     DistantShips.LOGGER.error("Could not make a model of {}", subLevel, error);
                     return null;
                 });
+    }
+
+    /** Returns null if the blocks have not changed. */
+    @Nullable
+    private static Result makeModel(BlockSnapshot snapshot, long lastFingerprint) {
+        long fingerprint = snapshot.fingerprint();
+        if (fingerprint == lastFingerprint) {
+            return null;
+        }
+        LodModel model = LodModelBuilder.build(snapshot);
+        byte[] bytes = LodModelCodec.encode(model);
+        while (bytes.length > LodModelCodec.MAX_BYTES) {
+            model = model.coarser();
+            bytes = LodModelCodec.encode(model);
+        }
+        return new Result(fingerprint, bytes, model.center());
     }
 
     /** Gives all sub-levels that are connected to this one the same group. */
@@ -126,5 +143,5 @@ final class SubLevelRecorder implements SubLevelObserver {
         }
     }
 
-    private record Result(byte[] model, Vector3dc center) {}
+    private record Result(long fingerprint, byte[] model, Vector3dc center) {}
 }
