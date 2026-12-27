@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** Covers the outside of a {@link LodModel} with as few rectangles as is practical. Safe to use on any thread. */
 public final class LodMesher {
-    private static final int NO_FACE = -1;
+    private static final int NO_FACE = 0xFF000000;
 
     private LodMesher() {}
 
@@ -18,16 +18,17 @@ public final class LodMesher {
     }
 
     /** @param colors gives the colour of each side of a block, as 0xRRGGBB */
-    public static List<LodQuad> mesh(LodModel model, FaceColors colors) {
+    public static List<LodQuad> mesh(LodModel model, LodLight light, FaceColors colors) {
         List<LodQuad> quads = new ArrayList<>();
         for (Direction face : Direction.values()) {
-            meshFace(model, face, colors, quads);
+            meshFace(model, light, face, colors, quads);
         }
         return quads;
     }
 
     /** Handles all faces in one direction, one layer of cells at a time. */
-    private static void meshFace(LodModel model, Direction face, FaceColors faceColors, List<LodQuad> quads) {
+    private static void meshFace(
+            LodModel model, LodLight light, Direction face, FaceColors faceColors, List<LodQuad> quads) {
         int[] size = {model.sizeX(), model.sizeY(), model.sizeZ()};
         int axis = face.getAxis().ordinal();
         int widthAxis = (axis + 1) % 3;
@@ -40,23 +41,34 @@ public final class LodMesher {
                 for (int u = 0; u < size[widthAxis]; u++) {
                     pos[widthAxis] = u;
                     pos[heightAxis] = v;
-                    colors[v * size[widthAxis] + u] = faceColor(model, face, faceColors, pos);
+                    colors[v * size[widthAxis] + u] = look(model, light, face, faceColors, pos);
                 }
             }
             mergeLayer(face, layer, colors, size[widthAxis], size[heightAxis], quads);
         }
     }
 
-    private static int faceColor(LodModel model, Direction face, FaceColors faceColors, int[] pos) {
+    /** Returns the colour and light of a face, packed into one number to compare them quickly. */
+    private static int look(LodModel model, LodLight light, Direction face, FaceColors faceColors, int[] pos) {
         short cell = model.cell(pos[0], pos[1], pos[2]);
-        short neighbor = model.cell(pos[0] + face.getStepX(), pos[1] + face.getStepY(), pos[2] + face.getStepZ());
+        int x = pos[0] + face.getStepX();
+        int y = pos[1] + face.getStepY();
+        int z = pos[2] + face.getStepZ();
+        short neighbor = model.cell(x, y, z);
         if (cell == LodModel.EMPTY || neighbor != LodModel.EMPTY) {
             return NO_FACE;
         }
-        return faceColors.get(model.block(cell), face);
+        return faceColors.get(model.block(cell), face) & 0xFFFFFF
+                | roundLight(light.block(x, y, z)) << 24
+                | roundLight(light.sky(x, y, z)) << 28;
     }
 
-    /** Merges faces of the same colour, and clears them from {@code colors}. */
+    /** Keeps only a few steps, so more faces can be merged. Returns 0 to 3. */
+    private static int roundLight(int light) {
+        return (light + 2) / 5;
+    }
+
+    /** Merges faces of the same colour and light, and clears them from {@code colors}. */
     private static void mergeLayer(Direction face, int layer, int[] colors, int sizeU, int sizeV, List<LodQuad> quads) {
         for (int v = 0; v < sizeV; v++) {
             for (int u = 0; u < sizeU; u++) {
@@ -91,11 +103,14 @@ public final class LodMesher {
         return true;
     }
 
-    private static LodQuad quad(Direction face, int layer, int u, int v, int width, int height, int color) {
+    private static LodQuad quad(Direction face, int layer, int u, int v, int width, int height, int look) {
+        int color = look & 0xFFFFFF;
+        int blockLight = (look >> 24 & 3) * 5;
+        int skyLight = (look >> 28 & 3) * 5;
         return switch (face.getAxis()) {
-            case X -> new LodQuad(face, layer, u, v, width, height, color);
-            case Y -> new LodQuad(face, v, layer, u, width, height, color);
-            case Z -> new LodQuad(face, u, v, layer, width, height, color);
+            case X -> new LodQuad(face, layer, u, v, width, height, color, blockLight, skyLight);
+            case Y -> new LodQuad(face, v, layer, u, width, height, color, blockLight, skyLight);
+            case Z -> new LodQuad(face, u, v, layer, width, height, color, blockLight, skyLight);
         };
     }
 }

@@ -8,9 +8,8 @@ import java.util.BitSet;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.MapColor;
 
 /** Turns blocks into a {@link LodModel}. Safe to use on any thread. */
 public final class LodModelBuilder {
@@ -87,9 +86,10 @@ public final class LodModelBuilder {
         }
     }
 
-    /** Blocks that do not show up on maps, such as glass and levers, are not worth showing from far away either. */
-    private static boolean isVisible(BlockState state) {
-        return state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) != MapColor.NONE;
+    private boolean isVisible(BlockState state) {
+        return cellSize == 1
+                ? !state.isAir() && state.getRenderShape() != RenderShape.INVISIBLE
+                : LodModel.isLarge(state);
     }
 
     private static BlockState mostCommon(Object2IntMap<BlockState> counts) {
@@ -114,8 +114,13 @@ public final class LodModelBuilder {
         return (short) entry;
     }
 
-    /** Hides every cell that the air around the model does not touch. */
+    /** Hides every cell that cannot be seen from outside, also not through blocks like fences and glass. */
     private void hideCells() {
+        boolean[] opaque = new boolean[palette.size() + 1];
+        for (int i = 0; i < palette.size(); i++) {
+            opaque[i + 1] = cellSize > 1 || LodModel.isOpaque(palette.get(i));
+        }
+
         // The search runs on a grid with one extra cell on every side, so it can go around the model.
         int width = sizeX + 2;
         int height = sizeY + 2;
@@ -137,7 +142,7 @@ public final class LodModelBuilder {
                     continue;
                 }
                 int next = LodModel.index(nextX, nextY, nextZ, width, depth);
-                if (!reached.get(next) && isEmpty(nextX - 1, nextY - 1, nextZ - 1)) {
+                if (!reached.get(next) && !opaque[cell(nextX - 1, nextY - 1, nextZ - 1)]) {
                     reached.set(next);
                     queue.enqueue(next);
                 }
@@ -174,8 +179,9 @@ public final class LodModelBuilder {
         }
     }
 
-    private boolean isEmpty(int x, int y, int z) {
+    private short cell(int x, int y, int z) {
         return x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ
-                || cells[LodModel.index(x, y, z, sizeX, sizeZ)] == LodModel.EMPTY;
+                ? LodModel.EMPTY
+                : cells[LodModel.index(x, y, z, sizeX, sizeZ)];
     }
 }

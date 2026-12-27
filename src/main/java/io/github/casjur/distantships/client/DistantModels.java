@@ -15,7 +15,9 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.Util;
@@ -61,7 +63,7 @@ final class DistantModels {
     }
 
     private static void loadModel(DistantModel target, byte[] bytes) {
-        int request = target.requestModel();
+        int request = target.startModel(bytes);
         HolderGetter<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
         CompletableFuture
                 .supplyAsync(() -> {
@@ -76,6 +78,22 @@ final class DistantModels {
                 }, Minecraft.getInstance())
                 .exceptionally(error -> {
                     DistantShips.LOGGER.error("Could not load the model of {}", target.subLevelId(), error);
+                    return null;
+                });
+    }
+
+    private static void loadTexturedMesh(DistantModel target) {
+        int request = target.currentRequest();
+        byte[] bytes = target.encodedModel();
+        HolderGetter<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
+        CompletableFuture
+                .supplyAsync(() -> {
+                    LodModel model = decode(bytes, blocks);
+                    return Optional.ofNullable(LodMesh.Data.of(builder -> DetailedMesher.mesh(model, builder)));
+                }, Util.backgroundExecutor())
+                .thenAcceptAsync(data -> target.finishTexturedMesh(request, data.orElse(null)), Minecraft.getInstance())
+                .exceptionally(error -> {
+                    DistantShips.LOGGER.error("Could not make textures for {}", target.subLevelId(), error);
                     return null;
                 });
     }
@@ -124,14 +142,18 @@ final class DistantModels {
         ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
         double maxDistance = maxDrawDistance();
         long now = Util.getMillis();
-        LodMesh.drawAll(() -> {
-            for (DistantModel model : MODELS.values()) {
-                if (!isShownBySable(container, model.subLevelId())) {
-                    model.draw(event.getCamera().getPosition(), event.getModelViewMatrix(),
-                            event.getProjectionMatrix(), event.getFrustum(), maxDistance, now);
+        List<LodDraw> draws = new ArrayList<>();
+        for (DistantModel model : MODELS.values()) {
+            if (!isShownBySable(container, model.subLevelId())) {
+                LodDraw draw = model.prepare(event.getCamera().getPosition(), event.getModelViewMatrix(),
+                        event.getProjectionMatrix(), event.getFrustum(), maxDistance, now,
+                        DistantModels::loadTexturedMesh);
+                if (draw != null) {
+                    draws.add(draw);
                 }
             }
-        });
+        }
+        LodMesh.drawAll(draws, event.getProjectionMatrix());
     }
 
     /**

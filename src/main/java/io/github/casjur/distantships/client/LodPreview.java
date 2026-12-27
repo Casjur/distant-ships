@@ -7,10 +7,10 @@ import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
-import io.github.casjur.distantships.model.LodMesher;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelBuilder;
 import io.github.casjur.distantships.model.LodQuad;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,11 +88,12 @@ final class LodPreview {
         CompletableFuture
                 .supplyAsync(() -> {
                     LodModel model = LodModelBuilder.build(snapshot);
-                    return new Result(model, LodMesher.mesh(model, BlockFaceColors::get));
+                    return new Result(model, LodLevel.of(model).getFirst().quads());
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
                     if (startedIn == session && !result.quads().isEmpty()) {
-                        MODELS.put(subLevel, new PreviewModel(result.model(), new LodMesh(result.quads())));
+                        LodMesh mesh = new LodMesh(LodMesh.Data.of(result.quads()));
+                        MODELS.put(subLevel, new PreviewModel(result.model(), mesh));
                         source.sendSuccess(() -> describe(subLevel, result), false);
                     }
                 }, Minecraft.getInstance())
@@ -117,16 +118,18 @@ final class LodPreview {
         }
 
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        LodMesh.drawAll(() -> MODELS.forEach((subLevel, model) -> {
+        List<LodDraw> draws = new ArrayList<>();
+        MODELS.forEach((subLevel, model) -> {
             if (subLevel.isRemoved()) {
                 return;
             }
             Pose3d pose = new Pose3d(subLevel.renderPose(partialTick));
             pose.position().add(0, subLevel.boundingBox().maxY() - subLevel.boundingBox().minY() + 2, 0);
             Matrix4f transform = transform(pose, model.model(), event.getCamera().getPosition());
-            model.mesh().draw(event.getModelViewMatrix().mul(transform, new Matrix4f()), event.getProjectionMatrix(),
-                    new Quaternionf(pose.orientation()));
-        }));
+            draws.add(new LodDraw(model.mesh(), LodMesh.Kind.PLAIN,
+                    event.getModelViewMatrix().mul(transform, new Matrix4f()), new Quaternionf(pose.orientation())));
+        });
+        LodMesh.drawAll(draws, event.getProjectionMatrix());
     }
 
     private static Matrix4f transform(Pose3dc pose, LodModel model, Vec3 camera) {

@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
+import io.github.casjur.distantships.model.LodLight;
 import io.github.casjur.distantships.model.LodMesher;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelBuilder;
@@ -66,6 +67,30 @@ public class LodModelTests {
     }
 
     @GameTest(template = "empty")
+    public static void blocksBehindGlassAreVisible(GameTestHelper helper) {
+        BlockPos window = new BlockPos(2, 2, 0);
+        LodModel model = LodModelBuilder.build(cube(5, pos -> pos.equals(window)
+                ? Blocks.GLASS.defaultBlockState() : Blocks.STONE.defaultBlockState()));
+        helper.assertTrue(model.cell(2, 2, 1) > LodModel.EMPTY, "The block behind the window is hidden");
+        helper.assertValueEqual(model.cell(2, 2, 2), LodModel.HIDDEN, "cell behind that");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void lampsLightTheInside(GameTestHelper helper) {
+        BlockPos window = new BlockPos(4, 4, 0);
+        BlockPos lamp = new BlockPos(4, 4, 4);
+        LodModel model = LodModelBuilder.build(cube(9, pos -> pos.equals(lamp) ? Blocks.GLOWSTONE.defaultBlockState()
+                : isShell(pos, 9) && !pos.equals(window) ? Blocks.STONE.defaultBlockState()
+                : Blocks.AIR.defaultBlockState()));
+        LodLight light = LodLight.of(model);
+        helper.assertValueEqual(light.block(4, 4, 1), 12, "lamp light near the window");
+        helper.assertValueEqual(light.sky(4, 4, 0), 14, "sky light in the window");
+        helper.assertValueEqual(light.sky(4, 4, 3), 11, "sky light inside");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void coarserModelHasLargerCells(GameTestHelper helper) {
         LodModel model = LodModelBuilder.build(stoneCube(65, pos -> isShell(pos, 65))).coarser();
         helper.assertValueEqual(model.cellSize(), 2, "cell size");
@@ -119,7 +144,7 @@ public class LodModelTests {
     }
 
     private static List<LodQuad> mesh(LodModel model) {
-        return LodMesher.mesh(model, (state, face) -> 0xFFFFFF);
+        return LodMesher.mesh(model, LodLight.of(model), (state, face) -> 0xFFFFFF);
     }
 
     private static BlockSnapshot stoneCube(int size, Predicate<BlockPos> hasBlock) {

@@ -39,12 +39,18 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 ## The model
 
 A model is a grid of cells. A cell is one block wide, or larger if the bounding box of the sub-level is more than
-2,000,000 blocks. Each cell holds its most common block. Cells that cannot be seen from outside are marked as hidden.
+2,000,000 blocks. Each cell holds its most common block. Cells that cannot be seen from outside, also not through blocks
+like fences and glass, are marked as hidden.
 That makes models smaller, and players with a modified client cannot see what is inside.
 
-The server only makes the most detailed version. The client makes the simpler ones itself, each with cells twice as
-wide, and draws the simplest one whose cells are at least a pixel wide on the screen. The colour of a cell is the average
-colour of the block's texture on that side.
+The server only makes the most detailed version. The client makes the others itself:
+
+- **Nearby**, where a block is at least 3 pixels wide: the real shapes and textures of the blocks. This mesh is only made
+  when it is needed, because it is large. What a block entity draws itself, such as a turning shaft, is missing.
+- **Further away**: single-coloured cells, with the average colour of the block's texture on that side. Each level has
+  cells twice as wide, and the simplest one whose cells are at least a pixel wide on the screen is drawn.
+
+The client also works out the light of lamps and the sky from the blocks of the model, so windows glow at night.
 
 Measured on an airship of 95 x 64 x 45 blocks:
 
@@ -53,9 +59,11 @@ Measured on an airship of 95 x 64 x 45 blocks:
 | Copying the blocks, on the server thread | 0.3 ms |
 | Checking whether they changed, on another thread | 3 ms |
 | Building the model, on another thread | 20 to 30 ms |
-| Model after compression | 11 KB |
-| Making all levels, on another thread of the client | 17 ms |
-| Rectangles to draw, from the most to the least detailed level | 11,800, 3,000, 760, 190 and 50 |
+| Model after compression | 12 KB |
+| Making all levels with single colours, on another thread of the client | 34 ms |
+| Rectangles to draw for those, from the most to the least detailed level | 13,900, 3,500, 900, 200 and 50 |
+| Making the mesh with textures, on another thread of the client | 47 ms |
+| Rectangles to draw with textures | 58,000 (8 MB) |
 
 `/distantships preview` shows the models above the real sub-levels, to compare them.
 
@@ -169,5 +177,4 @@ Exact angles do not matter from far away, so the client can keep a part spinning
 
 - How to share depth with Voxy, so terrain hides the models behind it.
 - How to work next to SSRD, which extends the range of full sub-levels.
-- Whether to add soft shadows in corners. Without them, large surfaces of one block look flat.
 - How small a part must look before it is no longer worth sending or drawing.

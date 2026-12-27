@@ -2,7 +2,9 @@ package io.github.casjur.distantships.model;
 
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.MapColor;
 import org.joml.Vector3d;
 
 /**
@@ -23,10 +25,25 @@ public record LodModel(
 
     /** Returns the cell at a position in the grid. Everything outside the grid is empty. */
     public short cell(int x, int y, int z) {
-        if (x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ) {
-            return EMPTY;
-        }
-        return cells[index(x, y, z, sizeX, sizeZ)];
+        return contains(x, y, z) ? cells[index(x, y, z)] : EMPTY;
+    }
+
+    boolean contains(int x, int y, int z) {
+        return x >= 0 && y >= 0 && z >= 0 && x < sizeX && y < sizeY && z < sizeZ;
+    }
+
+    int index(int x, int y, int z) {
+        return index(x, y, z, sizeX, sizeZ);
+    }
+
+    /** Whether nothing can be seen through a block. False for blocks like fences, stairs and glass. */
+    public static boolean isOpaque(BlockState state) {
+        return state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+    }
+
+    /** Whether a block is worth showing as a whole cell. Leaves out what does not show up on maps, such as levers. */
+    static boolean isLarge(BlockState state) {
+        return state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) != MapColor.NONE;
     }
 
     /** Returns the block of a cell that is not empty or hidden. */
@@ -42,6 +59,17 @@ public record LodModel(
     /** Returns the distance from the middle of the grid to its corners, in blocks. */
     public double radius() {
         return new Vector3d(sizeX, sizeY, sizeZ).length() * cellSize / 2;
+    }
+
+    /** Returns the same model without blocks that would look too large as a whole cell, such as glass and levers. */
+    public LodModel withoutSmallBlocks() {
+        short[] newCells = cells.clone();
+        for (int i = 0; i < newCells.length; i++) {
+            if (newCells[i] > EMPTY && !isLarge(block(newCells[i]))) {
+                newCells[i] = EMPTY;
+            }
+        }
+        return new LodModel(origin, cellSize, sizeX, sizeY, sizeZ, palette, newCells);
     }
 
     /** Returns the same model with cells that are twice as wide. */
