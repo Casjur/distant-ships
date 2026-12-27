@@ -1,0 +1,106 @@
+package io.github.casjur.distantships.server;
+
+import io.github.casjur.distantships.DistantShips;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
+import net.minecraft.Util;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+
+/** The files that a {@link SubLevelStore} is saved in. Writes them on another thread, in the order of the calls. */
+final class SubLevelFiles {
+    private static final String EXTENSION = ".dat";
+
+    private final Path folder;
+    private CompletableFuture<Void> lastWrite = CompletableFuture.completedFuture(null);
+
+    SubLevelFiles(Path folder) {
+        this.folder = folder;
+    }
+
+    /** Reads all files, and waits for that. A file that cannot be read is set aside. */
+    Map<String, List<SavedSubLevel>> readAll() {
+        if (!Files.isDirectory(folder)) {
+            return Map.of();
+        }
+        Map<String, CompletableFuture<List<SavedSubLevel>>> reads = new HashMap<>();
+        try (Stream<Path> paths = Files.list(folder)) {
+            paths.filter(path -> path.toString().endsWith(EXTENSION)).forEach(path -> {
+                String fileName = path.getFileName().toString();
+                reads.put(fileName.substring(0, fileName.length() - EXTENSION.length()),
+                        CompletableFuture.supplyAsync(() -> read(path), Util.ioPool()));
+            });
+        } catch (IOException e) {
+            DistantShips.LOGGER.error("Could not list the files in {}", folder, e);
+        }
+        Map<String, List<SavedSubLevel>> files = new HashMap<>();
+        reads.forEach((name, read) -> files.put(name, read.join()));
+        return files;
+    }
+
+    private static List<SavedSubLevel> read(Path path) {
+        try {
+            CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
+            return tag.getList("sub_levels", Tag.TAG_COMPOUND).stream()
+                    .map(entry -> SavedSubLevel.fromTag((CompoundTag) entry))
+                    .toList();
+        } catch (IOException | RuntimeException e) {
+            DistantShips.LOGGER.error("Could not read {}, so its sub-levels are unknown until they load", path, e);
+            try {
+                Files.move(path, path.resolveSibling(path.getFileName() + ".broken"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException moveError) {
+                DistantShips.LOGGER.error("Could not rename {}", path, moveError);
+            }
+            return List.of();
+        }
+    }
+
+    /**
+     * Replaces a file, or deletes it if there is nothing to save.
+     *
+     * @param onError called on another thread if that fails
+     */
+    void write(String name, List<SavedSubLevel> subLevels, Runnable onError) {
+        lastWrite = lastWrite.thenRunAsync(() -> {
+            try {
+                writeNow(name, subLevels);
+            } catch (IOException | RuntimeException e) {
+                DistantShips.LOGGER.error("Could not save sub-levels to {}", folder.resolve(name + EXTENSION), e);
+                onError.run();
+            }
+        }, Util.ioPool());
+    }
+
+    private void writeNow(String name, List<SavedSubLevel> subLevels) throws IOException {
+        Path path = folder.resolve(name + EXTENSION);
+        if (subLevels.isEmpty()) {
+            Files.deleteIfExists(path);
+            return;
+        }
+        ListTag list = new ListTag();
+        subLevels.forEach(subLevel -> list.add(subLevel.toTag()));
+        CompoundTag tag = new CompoundTag();
+        tag.put("sub_levels", list);
+
+        // After a crash, there is either the complete old file or the complete new one.
+        Files.createDirectories(folder);
+        Path temporary = folder.resolve(name + ".tmp");
+        NbtIo.writeCompressed(tag, temporary);
+        Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    void waitForWrites() {
+        lastWrite.join();
+    }
+}

@@ -49,6 +49,8 @@ final class SubLevelRecorder implements SubLevelObserver {
     private static final Map<ServerLevel, SubLevelRecorder> RECORDERS = new HashMap<>();
 
     private final ServerLevel level;
+    @Nullable
+    private SubLevelStore store;
     private final Set<ServerSubLevel> toCheck = new LinkedHashSet<>();
     /** The changed sub-levels with the tick in which to check them, earliest first. */
     private final Map<ServerSubLevel, Integer> changed = new LinkedHashMap<>();
@@ -56,6 +58,14 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     private SubLevelRecorder(ServerLevel level) {
         this.level = level;
+    }
+
+    /** Not known from the start, because the level is still being created then. */
+    private SubLevelStore store() {
+        if (store == null) {
+            store = SubLevelStore.get(level);
+        }
+        return store;
     }
 
     @EventBusSubscriber(modid = DistantShips.MODID)
@@ -109,8 +119,8 @@ final class SubLevelRecorder implements SubLevelObserver {
         toCheck.remove((ServerSubLevel) subLevel);
         changed.remove((ServerSubLevel) subLevel);
         if (reason == SubLevelRemovalReason.REMOVED) {
-            SubLevelStore.get(level).forget(subLevel.getUniqueId());
-        } else if (SubLevelStore.get(level).find(subLevel.getUniqueId()) != null || !isTooSmall(size(subLevel))) {
+            store().forget(subLevel.getUniqueId());
+        } else if (store().find(subLevel.getUniqueId()) != null || !isTooSmall(size(subLevel))) {
             // The last chance to notice changes until it is loaded again.
             record((ServerSubLevel) subLevel);
         }
@@ -130,7 +140,7 @@ final class SubLevelRecorder implements SubLevelObserver {
         }
 
         if (now % LodSender.TICKS_BETWEEN_UPDATES == 0) {
-            SubLevelStore.get(level).updatePoses((ServerSubLevelContainer) container);
+            store().updatePoses((ServerSubLevelContainer) container);
         }
 
         if (!toCheck.isEmpty()) {
@@ -146,7 +156,7 @@ final class SubLevelRecorder implements SubLevelObserver {
         Collection<SubLevel> connected = SubLevelHelper.getConnectedChain(subLevel);
         double size = size(connected.toArray(SubLevel[]::new));
         if (isTooSmall(size)) {
-            SubLevelStore.get(level).forget(subLevel.getUniqueId());
+            store().forget(subLevel.getUniqueId());
         } else {
             record(subLevel);
             recordGroup(connected, size);
@@ -173,7 +183,7 @@ final class SubLevelRecorder implements SubLevelObserver {
             return;
         }
 
-        KnownSubLevel known = SubLevelStore.get(level).update(subLevel);
+        KnownSubLevel known = store().update(subLevel);
         int request = known.requestModel();
         long lastFingerprint = known.fingerprint();
         CompletableFuture
@@ -182,7 +192,6 @@ final class SubLevelRecorder implements SubLevelObserver {
                     if (result != null) {
                         known.finishModel(request, result.fingerprint(), result.model(), result.center(),
                                 result.radius());
-                        SubLevelStore.get(level).setDirty();
                     }
                 }, level.getServer())
                 .exceptionally(error -> {
@@ -209,10 +218,9 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     /** Gives all sub-levels that are connected to each other the same group. */
     private void recordGroup(Collection<SubLevel> connected, double size) {
-        SubLevelStore store = SubLevelStore.get(level);
         UUID group = connected.stream().map(SubLevel::getUniqueId).min(UUID::compareTo).orElseThrow();
         for (SubLevel member : connected) {
-            KnownSubLevel known = store.find(member.getUniqueId());
+            KnownSubLevel known = store().find(member.getUniqueId());
             if (known != null) {
                 known.setGroup(group, size);
             }

@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -69,14 +68,20 @@ public class SubLevelStoreTests {
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(hasModel(store, subLevel), "There is no model yet"))
                 .thenExecute(() -> {
-                    CompoundTag tag = store.save(new CompoundTag(), helper.getLevel().registryAccess());
+                    store.save();
+                    store.waitForWrites();
                     KnownSubLevel before = store.find(subLevel.getUniqueId());
-                    KnownSubLevel after = SubLevelStore.load(helper.getLevel(), tag).find(subLevel.getUniqueId());
+                    KnownSubLevel after = SubLevelStore.read(helper.getLevel()).find(subLevel.getUniqueId());
                     helper.assertTrue(after != null, "The sub-level was not saved");
                     helper.assertValueEqual(after.pose().toString(), before.pose().toString(), "pose");
                     helper.assertValueEqual(after.group(), before.group(), "group");
                     helper.assertTrue(Arrays.equals(after.model(), before.model()), "The model changed");
+
                     remove(helper, subLevel, SubLevelRemovalReason.REMOVED);
+                    store.save();
+                    store.waitForWrites();
+                    helper.assertTrue(SubLevelStore.read(helper.getLevel()).find(subLevel.getUniqueId()) == null,
+                            "The deleted sub-level is still saved");
                 })
                 .thenSucceed();
     }

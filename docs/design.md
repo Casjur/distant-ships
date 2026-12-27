@@ -82,6 +82,15 @@ world. `SubLevelRecorder` keeps it up to date:
 - An unloading sub-level is checked right away, because its blocks are gone afterwards.
 - Connected sub-levels get the same group.
 
+The list is saved in `data/distantships` in the world folder, together with the rest of the world:
+
+- There is a file for each area of 512 x 512 blocks, and only files with changes are written.
+- The server thread only makes a copy. Another thread compresses and writes it.
+- A sub-level stays in the file of the area where it was first seen. Moving it to another file could lose it in a crash.
+- A new file is written next to the old one and then replaces it, so there is always a complete one.
+- All files are read when the server starts. One that cannot be read is renamed, and its sub-levels are unknown until
+  they load.
+
 `/distantships status` shows operators what the server remembers.
 
 Known limits: sub-levels that were unloaded before the mod was installed are unknown until they load once, and
@@ -143,7 +152,6 @@ sub-levels:
 
 So 10,000 is acceptable, but more is not. To do:
 
-- Save only what changed, instead of everything at once.
 - Keep unloaded sub-levels in a grid by position. They do not move, so unlike the quadtree above, it does not have to be
   rebuilt all the time.
 

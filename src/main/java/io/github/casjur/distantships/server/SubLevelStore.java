@@ -3,27 +3,44 @@ package io.github.casjur.distantships.server;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import io.github.casjur.distantships.DistantShips;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nullable;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import org.joml.Vector3dc;
 
-/** All sub-levels in a level that the server knows about, saved with the world. Only use it on the server thread. */
-public final class SubLevelStore extends SavedData {
-    private static final String NAME = "distantships_sub_levels";
+/**
+ * All sub-levels in a level that the server knows about, saved with the world. Only use it on the server thread.
+ *
+ * <p>There is a file for each area of the level, and only files with changes are written. A sub-level stays in the file
+ * of the area where it was first seen, because moving it to another file could lose it in a crash.
+ */
+public final class SubLevelStore {
+    private static final String FOLDER = "distantships";
+    private static final int FILE_BLOCKS = 512;
+
+    private static final Map<ServerLevel, SubLevelStore> STORES = new HashMap<>();
 
     private final ServerLevel level;
+    private final SubLevelFiles files;
     private final Map<UUID, KnownSubLevel> subLevels = new HashMap<>();
+    private final Map<String, Set<KnownSubLevel>> subLevelsByFile = new HashMap<>();
+    private final Set<String> changedFiles = new HashSet<>();
     /** The loaded sub-levels at the last call of {@link #updatePoses}. */
     private final List<KnownSubLevel> loaded = new ArrayList<>();
     private int nextNetworkId;
@@ -31,11 +48,57 @@ public final class SubLevelStore extends SavedData {
 
     private SubLevelStore(ServerLevel level) {
         this.level = level;
+        Path world = level.getServer().getWorldPath(LevelResource.ROOT);
+        files = new SubLevelFiles(
+                DimensionType.getStorageFolder(level.dimension(), world).resolve("data").resolve(FOLDER));
+    }
+
+    @EventBusSubscriber(modid = DistantShips.MODID)
+    private static final class Events {
+        /** Reads the files now, so that does not happen while people are playing. */
+        @SubscribeEvent
+        static void onLevelLoad(LevelEvent.Load event) {
+            if (event.getLevel() instanceof ServerLevel level) {
+                get(level);
+            }
+        }
+
+        @SubscribeEvent
+        static void onLevelSave(LevelEvent.Save event) {
+            if (event.getLevel() instanceof ServerLevel level && STORES.containsKey(level)) {
+                STORES.get(level).save();
+            }
+        }
+
+        @SubscribeEvent
+        static void onLevelUnload(LevelEvent.Unload event) {
+            if (event.getLevel() instanceof ServerLevel level && STORES.containsKey(level)) {
+                STORES.remove(level).files.waitForWrites();
+            }
+        }
     }
 
     public static SubLevelStore get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(
-                new Factory<>(() -> new SubLevelStore(level), (tag, registries) -> load(level, tag)), NAME);
+        SubLevelStore store = STORES.get(level);
+        if (store == null) {
+            store = read(level);
+            STORES.put(level, store);
+        }
+        return store;
+    }
+
+    /** Makes a new store from the files. Only for {@link #get} and tests. */
+    public static SubLevelStore read(ServerLevel level) {
+        SubLevelStore store = new SubLevelStore(level);
+        store.files.readAll().forEach((file, saved) -> saved.forEach(subLevel -> {
+            if (store.subLevels.containsKey(subLevel.id())) {
+                // It was forgotten and found again elsewhere, and only one of the files was written before a crash.
+                store.changedFiles.add(file);
+            } else {
+                store.add(new KnownSubLevel(store, file, subLevel, store.nextNetworkId++));
+            }
+        }));
+        return store;
     }
 
     public Collection<KnownSubLevel> all() {
@@ -47,7 +110,7 @@ public final class SubLevelStore extends SavedData {
         return subLevels.get(id);
     }
 
-    /** The sub-levels that can move, because they are loaded. Can be a few ticks old. */
+    /** The sub-levels that can move or change, because they are loaded. Can be a few ticks old. */
     List<KnownSubLevel> loaded() {
         return Collections.unmodifiableList(loaded);
     }
@@ -71,46 +134,66 @@ public final class SubLevelStore extends SavedData {
 
     /** Remembers the current position of a sub-level, and the sub-level itself if it is new. */
     KnownSubLevel update(ServerSubLevel subLevel) {
-        KnownSubLevel known = subLevels.computeIfAbsent(
-                subLevel.getUniqueId(), id -> new KnownSubLevel(id, nextNetworkId++));
+        KnownSubLevel known = subLevels.get(subLevel.getUniqueId());
+        if (known == null) {
+            String file = fileAt(subLevel.logicalPose().position());
+            known = new KnownSubLevel(this, file, subLevel.getUniqueId(), nextNetworkId++);
+            add(known);
+            changedFiles.add(file);
+        }
         known.setPose(subLevel.logicalPose());
-        setDirty();
         return known;
     }
 
+    private void add(KnownSubLevel subLevel) {
+        subLevels.put(subLevel.id(), subLevel);
+        subLevelsByFile.computeIfAbsent(subLevel.file(), unused -> new HashSet<>()).add(subLevel);
+    }
+
+    private static String fileAt(Vector3dc position) {
+        return Mth.floor(position.x() / FILE_BLOCKS) + "." + Mth.floor(position.z() / FILE_BLOCKS);
+    }
+
     public void forget(UUID id) {
-        if (subLevels.remove(id) != null) {
+        KnownSubLevel subLevel = subLevels.remove(id);
+        if (subLevel != null) {
+            subLevelsByFile.get(subLevel.file()).remove(subLevel);
+            changedFiles.add(subLevel.file());
             removals++;
         }
-        setDirty();
     }
 
-    /** Loaded sub-levels can move at any time, so with any of those there is always something to save. */
-    @Override
-    public boolean isDirty() {
-        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        return super.isDirty() || (container != null && container.getLoadedCount() > 0);
+    boolean isKnown(KnownSubLevel subLevel) {
+        return subLevels.get(subLevel.id()) == subLevel;
     }
 
-    @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    /** Has to be called when anything about a sub-level changes. */
+    void onChanged(KnownSubLevel subLevel) {
+        // A model can be finished after its sub-level was forgotten.
+        if (isKnown(subLevel)) {
+            changedFiles.add(subLevel.file());
+        }
+    }
+
+    /** Starts writing the files with changes. Only makes a copy on this thread. */
+    public void save() {
         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         if (container != null) {
             updatePoses(container);
         }
-
-        ListTag list = new ListTag();
-        subLevels.values().forEach(subLevel -> list.add(subLevel.save()));
-        tag.put("sub_levels", list);
-        return tag;
+        for (String file : changedFiles) {
+            List<SavedSubLevel> saved = subLevelsByFile.getOrDefault(file, Set.of()).stream()
+                    .map(KnownSubLevel::toSaved)
+                    .toList();
+            if (saved.isEmpty()) {
+                subLevelsByFile.remove(file);
+            }
+            files.write(file, saved, () -> level.getServer().execute(() -> changedFiles.add(file)));
+        }
+        changedFiles.clear();
     }
 
-    public static SubLevelStore load(ServerLevel level, CompoundTag tag) {
-        SubLevelStore store = new SubLevelStore(level);
-        for (Tag entry : tag.getList("sub_levels", Tag.TAG_COMPOUND)) {
-            KnownSubLevel subLevel = KnownSubLevel.load((CompoundTag) entry, store.nextNetworkId++);
-            store.subLevels.put(subLevel.id(), subLevel);
-        }
-        return store;
+    public void waitForWrites() {
+        files.waitForWrites();
     }
 }

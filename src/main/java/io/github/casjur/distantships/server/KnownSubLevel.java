@@ -6,8 +6,6 @@ import io.github.casjur.distantships.network.LodPose;
 import java.util.Arrays;
 import java.util.UUID;
 import javax.annotation.Nullable;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -18,6 +16,8 @@ public final class KnownSubLevel {
     private static final double MIN_MOVEMENT = 1.0 / 16;
     private static final double MIN_ROTATION = Math.toRadians(0.5);
 
+    private final SubLevelStore store;
+    private final String file;
     private final UUID id;
     private final int networkId;
     private final Pose3d pose = new Pose3d();
@@ -39,11 +39,32 @@ public final class KnownSubLevel {
     private final Pose3d sentPose = new Pose3d();
     private LodPose networkPose;
 
-    KnownSubLevel(UUID id, int networkId) {
+    KnownSubLevel(SubLevelStore store, String file, UUID id, int networkId) {
+        this.store = store;
+        this.file = file;
         this.id = id;
         this.networkId = networkId;
         this.group = id;
         updateNetworkPose();
+    }
+
+    KnownSubLevel(SubLevelStore store, String file, SavedSubLevel saved, int networkId) {
+        this.store = store;
+        this.file = file;
+        this.id = saved.id();
+        this.networkId = networkId;
+        this.group = saved.group();
+        this.groupSize = saved.groupSize();
+        this.pose.set(saved.pose());
+        this.model = saved.model();
+        this.modelCenter.set(saved.modelCenter());
+        this.modelRadius = saved.modelRadius();
+        updateNetworkPose();
+    }
+
+    /** The name of the file that it is saved in. */
+    String file() {
+        return file;
     }
 
     public UUID id() {
@@ -93,12 +114,16 @@ public final class KnownSubLevel {
         pose.set(newPose);
         if (!pose.withinTolerance(sentPose, MIN_MOVEMENT, MIN_ROTATION)) {
             updateNetworkPose();
+            store.onChanged(this);
         }
     }
 
     void setGroup(UUID newGroup, double newSize) {
-        group = newGroup;
-        groupSize = newSize;
+        if (!group.equals(newGroup) || groupSize != newSize) {
+            group = newGroup;
+            groupSize = newSize;
+            store.onChanged(this);
+        }
     }
 
     long fingerprint() {
@@ -121,6 +146,7 @@ public final class KnownSubLevel {
             modelRadius = newRadius;
             modelVersion++;
             updateNetworkPose();
+            store.onChanged(this);
         }
     }
 
@@ -130,35 +156,8 @@ public final class KnownSubLevel {
                 networkId, pose.transformPosition(modelCenter, new Vector3d()), new Quaternionf(pose.orientation()));
     }
 
-    CompoundTag save() {
-        CompoundTag tag = new CompoundTag();
-        tag.putUUID("id", id);
-        tag.putUUID("group", group);
-        tag.putDouble("group_size", groupSize);
-        tag.put("pose", Pose3d.CODEC.encodeStart(NbtOps.INSTANCE, pose).getOrThrow());
-        if (model != null) {
-            tag.putByteArray("model", model);
-            tag.putDouble("center_x", modelCenter.x);
-            tag.putDouble("center_y", modelCenter.y);
-            tag.putDouble("center_z", modelCenter.z);
-            tag.putDouble("radius", modelRadius);
-        }
-        return tag;
-    }
-
-    static KnownSubLevel load(CompoundTag tag, int networkId) {
-        KnownSubLevel subLevel = new KnownSubLevel(tag.getUUID("id"), networkId);
-        subLevel.group = tag.getUUID("group");
-        if (tag.contains("group_size")) {
-            subLevel.groupSize = tag.getDouble("group_size");
-        }
-        subLevel.pose.set(Pose3d.CODEC.parse(NbtOps.INSTANCE, tag.get("pose")).getOrThrow());
-        if (tag.contains("model") && tag.contains("center_x")) {
-            subLevel.model = tag.getByteArray("model");
-            subLevel.modelCenter.set(tag.getDouble("center_x"), tag.getDouble("center_y"), tag.getDouble("center_z"));
-            subLevel.modelRadius = tag.getDouble("radius");
-        }
-        subLevel.updateNetworkPose();
-        return subLevel;
+    SavedSubLevel toSaved() {
+        return new SavedSubLevel(
+                id, group, groupSize, new Pose3d(pose), model, new Vector3d(modelCenter), modelRadius);
     }
 }
