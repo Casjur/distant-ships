@@ -72,6 +72,24 @@ public class PlayerViewTests {
                 .thenSucceed();
     }
 
+    /** The player does not move, so there is no full scan that could find it. */
+    @GameTest(template = "empty")
+    public static void unloadedSubLevelIsSentToPlayerWhoStandsStill(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        UUID id = subLevel.getUniqueId();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
+        update(view, store, player);
+        helper.startSequence()
+                .thenIdle(1)
+                .thenExecute(() -> unload(helper, subLevel))
+                .thenWaitUntil(() -> helper.assertValueEqual(
+                        modelsOf(id, update(view, store, player)), 1L, "models sent"))
+                .thenExecute(() -> store.forget(id))
+                .thenSucceed();
+    }
+
     @GameTest(template = "empty")
     public static void movementAndDeletionAreSent(GameTestHelper helper) {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
@@ -111,6 +129,10 @@ public class PlayerViewTests {
         helper.assertValueEqual(received.center(), pose.center(), "center");
         helper.assertTrue(received.rotation().equals(pose.rotation(), 0.001f), "The rotation changed");
         helper.succeed();
+    }
+
+    private static void unload(GameTestHelper helper, ServerSubLevel subLevel) {
+        SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(subLevel, SubLevelRemovalReason.UNLOADED);
     }
 
     private static List<CustomPacketPayload> update(PlayerView view, SubLevelStore store, Vec3 player) {

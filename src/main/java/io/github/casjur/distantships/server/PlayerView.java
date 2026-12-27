@@ -22,8 +22,8 @@ import net.minecraft.world.phys.Vec3;
  * Knows which models a player has, and sends what is missing or has changed.
  *
  * <p>Most sub-levels are not loaded, so they do not move or change. To keep updates cheap with many sub-levels and
- * players, an update normally only looks at the loaded ones. A full scan, which looks at the others as well, is only
- * needed when the player has moved.
+ * players, an update normally only looks at the ones that are loaded or were recently. A full scan, which looks at the
+ * others as well, is only needed when the player has moved, because others may have come into view.
  */
 public final class PlayerView {
     /** Models disappear a bit further away than they appear, so they do not flicker at the edge. */
@@ -46,24 +46,21 @@ public final class PlayerView {
     private static final double HALF_RATE_DISTANCE = 1000;
     private static final double QUARTER_RATE_DISTANCE = 2000;
 
-    /** How often to look for loaded sub-levels that came into range, went out of range or have a new model. */
+    /** How often to look for active sub-levels that came into range, went out of range or have a new model. */
     private static final int UPDATES_BETWEEN_CHECKS = 10;
 
-    /**
-     * A full scan is done when the player has moved this many blocks. The one after this many updates is for
-     * sub-levels that changed just before they were unloaded.
-     */
-    private static final int UPDATES_BETWEEN_SCANS = 60;
+    /** A full scan is done each time the player has moved this many blocks. */
     private static final double MOVEMENT_BETWEEN_SCANS = 100;
 
     private final Map<KnownSubLevel, Sent> sent = new HashMap<>();
+    /** The part of {@link #sent} that can move. Looked up once in a while, because that takes most of the time. */
+    private final List<Sent> movable = new ArrayList<>();
     /** The models that still have to be sent, nearest first. */
     private final Set<KnownSubLevel> missing = new LinkedHashSet<>();
     private int updates;
 
     @Nullable
     private Vec3 lastScanPosition;
-    private int lastScanUpdate;
     private int lastRemovals;
 
     /**
@@ -77,33 +74,33 @@ public final class PlayerView {
         updates++;
         if (isScanDue(player)) {
             lastScanPosition = player;
-            lastScanUpdate = updates;
             lastRemovals = store.removals();
             removeOld(sent.keySet(), store, player, maxDistance, out);
             missing.clear();
             List<KnownSubLevel> near = new ArrayList<>();
             store.grid().forEachNear(player, size -> range(size, maxDistance), near::add);
             findMissing(near, store, player, maxDistance);
-            sendPoses(sent.keySet(), player, true, out);
+            findMovable(store);
+            sendPoses(sent.values(), player, true, out);
         } else {
             if (lastRemovals != store.removals()) {
                 lastRemovals = store.removals();
                 removeOld(sent.keySet(), store, player, maxDistance, out);
+                findMovable(store);
             }
             boolean isCheckDue = updates % UPDATES_BETWEEN_CHECKS == 0;
             if (isCheckDue) {
-                removeOld(store.loaded(), store, player, maxDistance, out);
-                findMissing(store.loaded(), store, player, maxDistance);
+                removeOld(store.active(), store, player, maxDistance, out);
+                findMissing(store.active(), store, player, maxDistance);
+                findMovable(store);
             }
-            sendPoses(store.loaded(), player, isCheckDue, out);
+            sendPoses(movable, player, isCheckDue, out);
         }
         sendModels(store, maxModelBytes, out);
     }
 
     private boolean isScanDue(Vec3 player) {
-        return lastScanPosition == null
-                || updates - lastScanUpdate >= UPDATES_BETWEEN_SCANS
-                || !lastScanPosition.closerThan(player, MOVEMENT_BETWEEN_SCANS);
+        return lastScanPosition == null || !lastScanPosition.closerThan(player, MOVEMENT_BETWEEN_SCANS);
     }
 
     /** Removes the models of sub-levels that are forgotten or too far away. */
@@ -148,6 +145,16 @@ public final class PlayerView {
         }
     }
 
+    private void findMovable(SubLevelStore store) {
+        movable.clear();
+        for (KnownSubLevel subLevel : store.active()) {
+            Sent last = sent.get(subLevel);
+            if (last != null) {
+                movable.add(last);
+            }
+        }
+    }
+
     private boolean isNewModelDue(KnownSubLevel subLevel, Sent last, double distance) {
         return last.modelVersion != subLevel.modelVersion()
                 && (distance < SLOW_MODEL_DISTANCE || updates - last.modelUpdate >= UPDATES_BETWEEN_SLOW_MODELS);
@@ -159,11 +166,11 @@ public final class PlayerView {
 
     /** @param all whether to include far away ones that would otherwise have to wait for a later update */
     private void sendPoses(
-            Collection<KnownSubLevel> subLevels, Vec3 player, boolean all, Consumer<CustomPacketPayload> out) {
+            Collection<Sent> candidates, Vec3 player, boolean all, Consumer<CustomPacketPayload> out) {
         List<LodPose> poses = new ArrayList<>();
-        for (KnownSubLevel subLevel : subLevels) {
-            Sent last = sent.get(subLevel);
-            if (last == null || last.pose == subLevel.networkPose()) {
+        for (Sent last : candidates) {
+            KnownSubLevel subLevel = last.subLevel;
+            if (last.pose == subLevel.networkPose()) {
                 continue;
             }
             double distance = distance(subLevel, player);
@@ -192,7 +199,9 @@ public final class PlayerView {
             bytes += size;
             iterator.remove();
             out.accept(new LodModelPayload(subLevel.id(), subLevel.networkPose(), subLevel.model()));
-            sent.put(subLevel, new Sent(subLevel, updates));
+            Sent now = new Sent(subLevel, updates);
+            sent.put(subLevel, now);
+            movable.add(now);
         }
     }
 
@@ -213,11 +222,13 @@ public final class PlayerView {
     }
 
     private static final class Sent {
+        private final KnownSubLevel subLevel;
         private final int modelVersion;
         private final int modelUpdate;
         private LodPose pose;
 
         private Sent(KnownSubLevel subLevel, int update) {
+            this.subLevel = subLevel;
             modelVersion = subLevel.modelVersion();
             modelUpdate = update;
             pose = subLevel.networkPose();

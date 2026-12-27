@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,6 +35,12 @@ public final class SubLevelStore {
     private static final String FOLDER = "distantships";
     private static final int FILE_BLOCKS = 512;
 
+    /**
+     * How long an unloaded sub-level stays active, so everyone can get its last model and position. Has to be longer
+     * than {@link PlayerView} waits before it sends a new model of something far away.
+     */
+    private static final int ACTIVE_TICKS_AFTER_UNLOAD = 6 * 60 * 20;
+
     private static final Map<ServerLevel, SubLevelStore> STORES = new HashMap<>();
 
     private final ServerLevel level;
@@ -42,8 +49,10 @@ public final class SubLevelStore {
     private final Map<String, Set<KnownSubLevel>> subLevelsByFile = new HashMap<>();
     private final Set<String> changedFiles = new HashSet<>();
     private final SubLevelGrid grid = new SubLevelGrid();
-    /** The loaded sub-levels at the last call of {@link #updatePoses}. */
-    private final List<KnownSubLevel> loaded = new ArrayList<>();
+    /** The loaded and recently unloaded sub-levels at the last call of {@link #updatePoses}. */
+    private final List<KnownSubLevel> active = new ArrayList<>();
+    /** The sub-levels with the tick in which they were unloaded, earliest first. */
+    private final Map<KnownSubLevel, Integer> recentlyUnloaded = new LinkedHashMap<>();
     private int nextNetworkId;
     private int removals;
 
@@ -111,9 +120,12 @@ public final class SubLevelStore {
         return subLevels.get(id);
     }
 
-    /** The sub-levels that can move or change, because they are loaded. Can be a few ticks old. */
-    List<KnownSubLevel> loaded() {
-        return Collections.unmodifiableList(loaded);
+    /**
+     * The sub-levels of which players may not have the last model and position: those that are loaded or were a few
+     * minutes ago. All others cannot change. The list can be a few ticks old.
+     */
+    List<KnownSubLevel> active() {
+        return Collections.unmodifiableList(active);
     }
 
     SubLevelGrid grid() {
@@ -127,13 +139,25 @@ public final class SubLevelStore {
 
     /** Notices which loaded sub-levels have moved. */
     void updatePoses(ServerSubLevelContainer container) {
-        loaded.clear();
+        active.clear();
         for (ServerSubLevel subLevel : container.getAllSubLevels()) {
             KnownSubLevel known = subLevels.get(subLevel.getUniqueId());
             if (known != null && !subLevel.isRemoved()) {
                 known.setPose(subLevel.logicalPose());
-                loaded.add(known);
+                active.add(known);
+                recentlyUnloaded.remove(known);
             }
+        }
+        int now = level.getServer().getTickCount();
+        recentlyUnloaded.entrySet().removeIf(entry ->
+                now - entry.getValue() > ACTIVE_TICKS_AFTER_UNLOAD || !isKnown(entry.getKey()));
+        active.addAll(recentlyUnloaded.keySet());
+    }
+
+    void onUnloaded(UUID id) {
+        KnownSubLevel subLevel = subLevels.get(id);
+        if (subLevel != null) {
+            recentlyUnloaded.put(subLevel, level.getServer().getTickCount());
         }
     }
 
