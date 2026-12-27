@@ -10,6 +10,7 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
+import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelBuilder;
 import io.github.casjur.distantships.model.LodModelCodec;
 import java.util.ArrayDeque;
@@ -21,6 +22,7 @@ import net.minecraft.Util;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import org.joml.Vector3dc;
 
 /**
  * Keeps the {@link SubLevelStore} of a level up to date.
@@ -77,6 +79,10 @@ final class SubLevelRecorder implements SubLevelObserver {
             ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
         }
 
+        if (level.getServer().getTickCount() % LodSender.TICKS_BETWEEN_UPDATES == 0) {
+            SubLevelStore.get(level).updatePoses((ServerSubLevelContainer) container);
+        }
+
         ServerSubLevel next = toCheck.poll();
         if (next != null && !next.isRemoved()) {
             record(next);
@@ -93,9 +99,12 @@ final class SubLevelRecorder implements SubLevelObserver {
         KnownSubLevel known = SubLevelStore.get(level).update(subLevel);
         int request = known.requestModel();
         CompletableFuture
-                .supplyAsync(() -> LodModelCodec.encode(LodModelBuilder.build(snapshot)), Util.backgroundExecutor())
-                .thenAcceptAsync(model -> {
-                    known.finishModel(request, model);
+                .supplyAsync(() -> {
+                    LodModel model = LodModelBuilder.build(snapshot);
+                    return new Result(LodModelCodec.encode(model), model.center());
+                }, Util.backgroundExecutor())
+                .thenAcceptAsync(result -> {
+                    known.finishModel(request, result.model(), result.center());
                     SubLevelStore.get(level).setDirty();
                 }, level.getServer())
                 .exceptionally(error -> {
@@ -116,4 +125,6 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
         }
     }
+
+    private record Result(byte[] model, Vector3dc center) {}
 }

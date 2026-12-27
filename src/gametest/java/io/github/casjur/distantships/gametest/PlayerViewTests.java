@@ -1,0 +1,112 @@
+package io.github.casjur.distantships.gametest;
+
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.network.LodModelPayload;
+import io.github.casjur.distantships.network.LodPose;
+import io.github.casjur.distantships.network.LodPosesPayload;
+import io.github.casjur.distantships.network.LodRemovePayload;
+import io.github.casjur.distantships.server.KnownSubLevel;
+import io.github.casjur.distantships.server.PlayerView;
+import io.github.casjur.distantships.server.SubLevelStore;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+
+@GameTestHolder(DistantShips.MODID)
+@PrefixGameTestTemplate(false)
+public class PlayerViewTests {
+    private static final int PLENTY_OF_BYTES = 1_000_000;
+
+    @GameTest(template = "empty")
+    public static void modelIsSentOnceAndRemovedWhenFar(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        UUID id = subLevel.getUniqueId();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
+                .thenExecute(() -> {
+                    Vec3 near = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
+                    Vec3 far = near.add(5000, 0, 0);
+                    helper.assertValueEqual(modelsOf(id, update(view, store, far)), 0L, "models sent when far away");
+                    helper.assertValueEqual(modelsOf(id, update(view, store, near)), 1L, "models sent when near");
+                    helper.assertValueEqual(modelsOf(id, update(view, store, near)), 0L, "models sent again");
+                    helper.assertTrue(update(view, store, far).stream().anyMatch(LodRemovePayload.class::isInstance),
+                            "The model was not removed");
+                    SubLevelContainer.getContainer(helper.getLevel())
+                            .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
+    public static void movementAndDeletionAreSent(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        UUID id = subLevel.getUniqueId();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
+                .thenExecute(() -> {
+                    helper.assertValueEqual(modelsOf(id, update(view, store, player)), 1L, "models sent");
+                    // Sable's physics decide the position, so it has to be changed there.
+                    SubLevelContainer.getContainer(helper.getLevel()).physicsSystem().getPipeline().teleport(subLevel,
+                            subLevel.logicalPose().position().add(0, 5, 0, new Vector3d()),
+                            subLevel.logicalPose().orientation());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(
+                        update(view, store, player).stream().anyMatch(LodPosesPayload.class::isInstance),
+                        "The movement was not sent"))
+                .thenExecute(() -> {
+                    SubLevelContainer.getContainer(helper.getLevel())
+                            .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
+                    helper.assertTrue(update(view, store, player).stream().anyMatch(LodRemovePayload.class::isInstance),
+                            "The deletion was not sent");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
+    public static void poseSurvivesTheNetwork(GameTestHelper helper) {
+        LodPose pose = new LodPose(300, new Vector3d(-5000.25, 120.5, 4999.75), new Quaternionf().rotateXYZ(1, 2, 3));
+        ByteBuf buffer = Unpooled.buffer();
+        LodPose.STREAM_CODEC.encode(buffer, pose);
+        helper.assertValueEqual(buffer.readableBytes(), 22, "bytes");
+        LodPose received = LodPose.STREAM_CODEC.decode(buffer);
+        helper.assertValueEqual(received.networkId(), 300, "network id");
+        helper.assertValueEqual(received.center(), pose.center(), "center");
+        helper.assertTrue(received.rotation().equals(pose.rotation(), 0.001f), "The rotation changed");
+        helper.succeed();
+    }
+
+    private static List<CustomPacketPayload> update(PlayerView view, SubLevelStore store, Vec3 player) {
+        List<CustomPacketPayload> sent = new ArrayList<>();
+        view.update(store, player, 1000, PLENTY_OF_BYTES, sent::add);
+        return sent;
+    }
+
+    private static long modelsOf(UUID id, List<CustomPacketPayload> payloads) {
+        return payloads.stream()
+                .filter(payload -> payload instanceof LodModelPayload model && model.subLevelId().equals(id))
+                .count();
+    }
+
+    private static boolean hasModel(SubLevelStore store, UUID id) {
+        KnownSubLevel known = store.find(id);
+        return known != null && known.model() != null;
+    }
+}

@@ -3,6 +3,7 @@ package io.github.casjur.distantships.model;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Vector3d;
 
 /**
  * A simplified version of a group of blocks: a grid of cells that each stand for a cube of blocks.
@@ -30,6 +31,11 @@ public record LodModel(
     /** Returns the block of a cell that is not empty. */
     public BlockState block(short cell) {
         return palette.get(cell - 1);
+    }
+
+    /** Returns the middle of the grid, in the coordinates of Sable's plot. */
+    public Vector3d center() {
+        return new Vector3d(sizeX, sizeY, sizeZ).mul(cellSize / 2.0).add(origin.getX(), origin.getY(), origin.getZ());
     }
 
     static int index(int x, int y, int z, int sizeX, int sizeZ) {

@@ -3,9 +3,11 @@ package io.github.casjur.distantships.server;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.annotation.Nullable;
@@ -22,6 +24,10 @@ public final class SubLevelStore extends SavedData {
 
     private final ServerLevel level;
     private final Map<UUID, KnownSubLevel> subLevels = new HashMap<>();
+    /** The loaded sub-levels at the last call of {@link #updatePoses}. */
+    private final List<KnownSubLevel> loaded = new ArrayList<>();
+    private int nextNetworkId;
+    private int removals;
 
     private SubLevelStore(ServerLevel level) {
         this.level = level;
@@ -41,16 +47,41 @@ public final class SubLevelStore extends SavedData {
         return subLevels.get(id);
     }
 
+    /** The sub-levels that can move, because they are loaded. Can be a few ticks old. */
+    List<KnownSubLevel> loaded() {
+        return Collections.unmodifiableList(loaded);
+    }
+
+    /** Goes up when a sub-level is forgotten. */
+    int removals() {
+        return removals;
+    }
+
+    /** Notices which loaded sub-levels have moved. */
+    void updatePoses(ServerSubLevelContainer container) {
+        loaded.clear();
+        for (ServerSubLevel subLevel : container.getAllSubLevels()) {
+            KnownSubLevel known = subLevels.get(subLevel.getUniqueId());
+            if (known != null && !subLevel.isRemoved()) {
+                known.setPose(subLevel.logicalPose());
+                loaded.add(known);
+            }
+        }
+    }
+
     /** Remembers the current position of a sub-level, and the sub-level itself if it is new. */
     KnownSubLevel update(ServerSubLevel subLevel) {
-        KnownSubLevel known = subLevels.computeIfAbsent(subLevel.getUniqueId(), KnownSubLevel::new);
+        KnownSubLevel known = subLevels.computeIfAbsent(
+                subLevel.getUniqueId(), id -> new KnownSubLevel(id, nextNetworkId++));
         known.setPose(subLevel.logicalPose());
         setDirty();
         return known;
     }
 
     public void forget(UUID id) {
-        subLevels.remove(id);
+        if (subLevels.remove(id) != null) {
+            removals++;
+        }
         setDirty();
     }
 
@@ -65,7 +96,7 @@ public final class SubLevelStore extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         if (container != null) {
-            container.getAllSubLevels().stream().filter(subLevel -> !subLevel.isRemoved()).forEach(this::update);
+            updatePoses(container);
         }
 
         ListTag list = new ListTag();
@@ -77,7 +108,7 @@ public final class SubLevelStore extends SavedData {
     public static SubLevelStore load(ServerLevel level, CompoundTag tag) {
         SubLevelStore store = new SubLevelStore(level);
         for (Tag entry : tag.getList("sub_levels", Tag.TAG_COMPOUND)) {
-            KnownSubLevel subLevel = KnownSubLevel.load((CompoundTag) entry);
+            KnownSubLevel subLevel = KnownSubLevel.load((CompoundTag) entry, store.nextNetworkId++);
             store.subLevels.put(subLevel.id(), subLevel);
         }
         return store;
