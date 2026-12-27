@@ -22,11 +22,13 @@ public final class KnownSubLevel {
     private final int networkId;
     private final Pose3d pose = new Pose3d();
     private UUID group;
+    private double groupSize = Double.MAX_VALUE;
 
     @Nullable
     private byte[] model;
     /** The middle of the model, in the coordinates of Sable's plot. */
     private final Vector3d modelCenter = new Vector3d();
+    private double modelRadius;
     private int modelVersion;
     /** The number of times that a new model was started, to recognise models that are finished too late. */
     private int modelRequests;
@@ -36,7 +38,6 @@ public final class KnownSubLevel {
     /** The pose as it was when {@link #networkPose} was made. */
     private final Pose3d sentPose = new Pose3d();
     private LodPose networkPose;
-    private int poseVersion;
 
     KnownSubLevel(UUID id, int networkId) {
         this.id = id;
@@ -59,6 +60,11 @@ public final class KnownSubLevel {
         return group;
     }
 
+    /** The longest side of the whole group in blocks, or a huge number if it is not known yet. */
+    double groupSize() {
+        return groupSize;
+    }
+
     /**
      * The model, encoded by {@link io.github.casjur.distantships.model.LodModelCodec}, or null if it is not finished
      * yet. Do not change the array.
@@ -73,14 +79,14 @@ public final class KnownSubLevel {
         return modelVersion;
     }
 
-    /** Where clients should show the model. Only meaningful if there is a model. */
+    /** Where clients should show the model. Only meaningful if there is a model. Replaced when it changes. */
     LodPose networkPose() {
         return networkPose;
     }
 
-    /** Goes up when the network pose changes. */
-    int poseVersion() {
-        return poseVersion;
+    /** The distance from the middle of the model to its corners, in blocks. */
+    double modelRadius() {
+        return modelRadius;
     }
 
     void setPose(Pose3dc newPose) {
@@ -90,8 +96,9 @@ public final class KnownSubLevel {
         }
     }
 
-    void setGroup(UUID newGroup) {
+    void setGroup(UUID newGroup, double newSize) {
         group = newGroup;
+        groupSize = newSize;
     }
 
     long fingerprint() {
@@ -103,7 +110,7 @@ public final class KnownSubLevel {
     }
 
     /** Sets the model, unless a newer one was requested in the meantime. */
-    void finishModel(int request, long newFingerprint, byte[] newModel, Vector3dc newCenter) {
+    void finishModel(int request, long newFingerprint, byte[] newModel, Vector3dc newCenter, double newRadius) {
         if (request != modelRequests) {
             return;
         }
@@ -111,6 +118,7 @@ public final class KnownSubLevel {
         if (!Arrays.equals(model, newModel)) {
             model = newModel;
             modelCenter.set(newCenter);
+            modelRadius = newRadius;
             modelVersion++;
             updateNetworkPose();
         }
@@ -120,19 +128,20 @@ public final class KnownSubLevel {
         sentPose.set(pose);
         networkPose = new LodPose(
                 networkId, pose.transformPosition(modelCenter, new Vector3d()), new Quaternionf(pose.orientation()));
-        poseVersion++;
     }
 
     CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putUUID("id", id);
         tag.putUUID("group", group);
+        tag.putDouble("group_size", groupSize);
         tag.put("pose", Pose3d.CODEC.encodeStart(NbtOps.INSTANCE, pose).getOrThrow());
         if (model != null) {
             tag.putByteArray("model", model);
             tag.putDouble("center_x", modelCenter.x);
             tag.putDouble("center_y", modelCenter.y);
             tag.putDouble("center_z", modelCenter.z);
+            tag.putDouble("radius", modelRadius);
         }
         return tag;
     }
@@ -140,10 +149,14 @@ public final class KnownSubLevel {
     static KnownSubLevel load(CompoundTag tag, int networkId) {
         KnownSubLevel subLevel = new KnownSubLevel(tag.getUUID("id"), networkId);
         subLevel.group = tag.getUUID("group");
+        if (tag.contains("group_size")) {
+            subLevel.groupSize = tag.getDouble("group_size");
+        }
         subLevel.pose.set(Pose3d.CODEC.parse(NbtOps.INSTANCE, tag.get("pose")).getOrThrow());
         if (tag.contains("model") && tag.contains("center_x")) {
             subLevel.model = tag.getByteArray("model");
             subLevel.modelCenter.set(tag.getDouble("center_x"), tag.getDouble("center_y"), tag.getDouble("center_z"));
+            subLevel.modelRadius = tag.getDouble("radius");
         }
         subLevel.updateNetworkPose();
         return subLevel;

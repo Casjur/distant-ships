@@ -39,6 +39,11 @@ public record LodModel(
         return new Vector3d(sizeX, sizeY, sizeZ).mul(cellSize / 2.0).add(origin.getX(), origin.getY(), origin.getZ());
     }
 
+    /** Returns the distance from the middle of the grid to its corners, in blocks. */
+    public double radius() {
+        return new Vector3d(sizeX, sizeY, sizeZ).length() * cellSize / 2;
+    }
+
     /** Returns the same model with cells that are twice as wide. */
     public LodModel coarser() {
         int newX = Math.ceilDiv(sizeX, 2);

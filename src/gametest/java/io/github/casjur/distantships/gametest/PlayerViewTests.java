@@ -53,6 +53,26 @@ public class PlayerViewTests {
     }
 
     @GameTest(template = "empty")
+    public static void smallSubLevelIsNotSentFarAway(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        UUID id = subLevel.getUniqueId();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
+                .thenExecute(() -> {
+                    Vec3 near = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
+                    helper.assertValueEqual(
+                            modelsOf(id, update(view, store, near.add(2000, 0, 0), 5000)), 0L, "models sent at 2000");
+                    helper.assertValueEqual(
+                            modelsOf(id, update(view, store, near.add(900, 0, 0), 5000)), 1L, "models sent at 900");
+                    SubLevelContainer.getContainer(helper.getLevel())
+                            .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
     public static void movementAndDeletionAreSent(GameTestHelper helper) {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         UUID id = subLevel.getUniqueId();
@@ -94,8 +114,13 @@ public class PlayerViewTests {
     }
 
     private static List<CustomPacketPayload> update(PlayerView view, SubLevelStore store, Vec3 player) {
+        return update(view, store, player, 1000);
+    }
+
+    private static List<CustomPacketPayload> update(
+            PlayerView view, SubLevelStore store, Vec3 player, double maxDistance) {
         List<CustomPacketPayload> sent = new ArrayList<>();
-        view.update(store, player, 1000, PLENTY_OF_BYTES, sent::add);
+        view.update(store, player, maxDistance, PLENTY_OF_BYTES, sent::add);
         return sent;
     }
 

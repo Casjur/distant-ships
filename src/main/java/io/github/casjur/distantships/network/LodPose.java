@@ -19,6 +19,13 @@ public record LodPose(int networkId, Vector3dc center, Quaternionfc rotation) {
 
     public static final StreamCodec<ByteBuf, LodPose> STREAM_CODEC = StreamCodec.of(LodPose::write, LodPose::read);
 
+    /** Returns the angle between the rotations of two poses, in radians. */
+    public double angleTo(LodPose other) {
+        double dot = rotation.x() * other.rotation.x() + rotation.y() * other.rotation.y()
+                + rotation.z() * other.rotation.z() + rotation.w() * other.rotation.w();
+        return 2 * Math.acos(Math.min(Math.abs(dot), 1));
+    }
+
     private static void write(ByteBuf buffer, LodPose pose) {
         VarInt.write(buffer, pose.networkId);
         buffer.writeInt(toFixed(pose.center.x()));

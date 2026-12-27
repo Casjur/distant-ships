@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelObserver;
+import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.neoforge.event.ForgeSableSubLevelContainerReadyEvent;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -104,7 +105,8 @@ final class SubLevelRecorder implements SubLevelObserver {
                 .supplyAsync(() -> makeModel(snapshot, lastFingerprint), Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
                     if (result != null) {
-                        known.finishModel(request, result.fingerprint(), result.model(), result.center());
+                        known.finishModel(request, result.fingerprint(), result.model(), result.center(),
+                                result.radius());
                         SubLevelStore.get(level).setDirty();
                     }
                 }, level.getServer())
@@ -127,21 +129,27 @@ final class SubLevelRecorder implements SubLevelObserver {
             model = model.coarser();
             bytes = LodModelCodec.encode(model);
         }
-        return new Result(fingerprint, bytes, model.center());
+        return new Result(fingerprint, bytes, model.center(), model.radius());
     }
 
-    /** Gives all sub-levels that are connected to this one the same group. */
+    /** Gives all sub-levels that are connected to this one the same group, and measures the whole group. */
     private void recordGroup(ServerSubLevel subLevel) {
         SubLevelStore store = SubLevelStore.get(level);
         Collection<SubLevel> connected = SubLevelHelper.getConnectedChain(subLevel);
         UUID group = connected.stream().map(SubLevel::getUniqueId).min(UUID::compareTo).orElseThrow();
+
+        BoundingBox3d bounds = new BoundingBox3d(subLevel.boundingBox());
+        connected.forEach(member -> bounds.expandTo(member.boundingBox()));
+        double size = Math.max(bounds.maxX() - bounds.minX(),
+                Math.max(bounds.maxY() - bounds.minY(), bounds.maxZ() - bounds.minZ()));
+
         for (SubLevel member : connected) {
             KnownSubLevel known = store.find(member.getUniqueId());
             if (known != null) {
-                known.setGroup(group);
+                known.setGroup(group, size);
             }
         }
     }
 
-    private record Result(long fingerprint, byte[] model, Vector3dc center) {}
+    private record Result(long fingerprint, byte[] model, Vector3dc center, double radius) {}
 }

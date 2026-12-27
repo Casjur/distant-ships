@@ -7,7 +7,8 @@ public final class ServerConfig {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
     static final ModConfigSpec.IntValue MAX_DISTANCE = BUILDER
-            .comment("How far away players can see sub-levels, in blocks. 0 sends nothing to players.")
+            .comment("How far away players can see sub-levels, in blocks. 0 sends nothing to players.",
+                    "Small sub-levels disappear sooner, when they are only about two pixels wide.")
             .defineInRange("max_distance", 5000, 0, 100_000);
     static final ModConfigSpec.IntValue MODEL_KILOBYTES_PER_SECOND = BUILDER
             .comment("How fast models are sent to each player, for example after joining.",
