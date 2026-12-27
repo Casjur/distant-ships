@@ -19,6 +19,8 @@ import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -90,6 +92,9 @@ public class PlayerViewTests {
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
         PlayerView view = new PlayerView();
         Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
+        PlayerView farView = new PlayerView();
+        Vec3 far = player.add(1100, 0, 0);
+        AtomicLong farModels = new AtomicLong();
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
                 .thenExecute(() -> {
@@ -102,6 +107,8 @@ public class PlayerViewTests {
                     // 0.1 radians per tick is 2 per second.
                     helper.assertTrue(motions.getFirst().spin().equals(new Vector3f(2, 0, 0), 0.001f),
                             "The spin is " + motions.getFirst().spin());
+                    // The propeller is about 5 blocks wide, so its speed cannot be seen from 1100 blocks away.
+                    farModels.set(modelsOf(id, update(farView, store, far, 5000)));
                     propeller.turnPerTick = 0.2;
                 })
                 .thenWaitUntil(() -> helper.assertTrue(
@@ -109,6 +116,11 @@ public class PlayerViewTests {
                                 payload instanceof LodPartsPayload parts
                                         && parts.motions().getFirst().spin().equals(new Vector3f(4, 0, 0), 0.001f)),
                         "The new speed was not sent"))
+                .thenExecute(() -> {
+                    helper.assertValueEqual(farModels.get(), 1L, "models sent far away");
+                    helper.assertTrue(IntStream.range(0, 20).noneMatch(i -> update(farView, store, far, 5000).stream()
+                            .anyMatch(LodPartsPayload.class::isInstance)), "The new speed was sent too far away");
+                })
                 .thenExecute(() -> SubLevelContainer.getContainer(helper.getLevel())
                         .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED))
                 .thenSucceed();

@@ -78,12 +78,35 @@ record MovingParts(BlockPos origin, List<KinematicContraption> contraptions) {
         return new LodPartMotion(new Vector3f().set(position), new Quaternionf(pose.orientation()), spin);
     }
 
-    /** Whether the difference can be seen from nearby. For parts that keep turning, the exact angle does not matter. */
-    static boolean isDifferent(List<LodPartMotion> oldMotions, List<LodPartMotion> newMotions) {
+    /** Returns the width of the space that each part turns in, in blocks. */
+    List<Double> sizes() {
+        return contraptions.stream()
+                .map(contraption -> {
+                    BoundingBox3i bounds = bounds(contraption);
+                    // Everything is measured from the middle of block 0, 0, 0, which the part turns around.
+                    double x = Math.max(0.5 - bounds.minX(), bounds.maxX() + 0.5);
+                    double y = Math.max(0.5 - bounds.minY(), bounds.maxY() + 0.5);
+                    double z = Math.max(0.5 - bounds.minZ(), bounds.maxZ() + 0.5);
+                    return 2 * Math.sqrt(x * x + y * y + z * z);
+                })
+                .toList();
+    }
+
+    /**
+     * Whether a part moves noticeably differently. For parts that keep turning, the exact angle does not matter.
+     *
+     * @param sizes   of the parts, see {@link #sizes}
+     * @param minSize smaller parts than this are ignored
+     */
+    static boolean isDifferent(
+            List<LodPartMotion> oldMotions, List<LodPartMotion> newMotions, List<Double> sizes, double minSize) {
         if (oldMotions.size() != newMotions.size()) {
             return true;
         }
         for (int i = 0; i < oldMotions.size(); i++) {
+            if (i < sizes.size() && sizes.get(i) < minSize) {
+                continue;
+            }
             LodPartMotion before = oldMotions.get(i);
             LodPartMotion after = newMotions.get(i);
             double spinChange = before.spin().distance(after.spin());

@@ -34,6 +34,7 @@ public final class KnownSubLevel {
     /** How the parts of the model move. Replaced when it changes. */
     private List<LodPartMotion> partMotions = List.of();
     private MovingParts movingParts = MovingParts.NONE;
+    private List<Double> partSizes = List.of();
     private int modelVersion;
     /** The number of times that a new model was started, to recognise models that are finished too late. */
     private int modelRequests;
@@ -119,6 +120,11 @@ public final class KnownSubLevel {
         return partMotions;
     }
 
+    /** The width of each part in blocks. Empty if the sub-level was not loaded since the server started. */
+    List<Double> partSizes() {
+        return partSizes;
+    }
+
     /** The distance from the middle of the model to its corners, in blocks. */
     double modelRadius() {
         return modelRadius;
@@ -152,7 +158,7 @@ public final class KnownSubLevel {
     void updateParts() {
         if (!movingParts.contraptions().isEmpty()) {
             List<LodPartMotion> motions = movingParts.motions();
-            if (MovingParts.isDifferent(partMotions, motions)) {
+            if (MovingParts.isDifferent(partMotions, motions, partSizes, 0)) {
                 partMotions = motions;
                 store.onChanged(this);
             }
@@ -168,6 +174,7 @@ public final class KnownSubLevel {
     void setParts(int request, MovingParts parts) {
         if (request == modelRequests) {
             movingParts = parts;
+            partSizes = parts.sizes();
         }
     }
 

@@ -200,7 +200,9 @@ model and position. Sable can list everything a sub-level is connected to, so th
 needing Create. Each becomes a part with its own mesh, stored together with the model of the sub-level:
 
 - The server compares the rotation in the last two ticks to know the speed, twice per second. It only sends a message
-  when the speed or position changes, to players within 1500 blocks. Clients keep parts turning by themselves.
+  when the speed or position changes. Clients keep parts turning by themselves.
+- Those changes are sent up to 200 blocks away for each block of the part's size, where it is about 4 pixels wide. That is
+  about 900 blocks for a propeller of 3 x 3, and as far as the ship itself is visible for something enormous.
 - An unloaded sub-level keeps the last speed, so its propellers do not freeze.
 - Parts that look smaller than 4 pixels are not drawn. The largest 32 parts of up to 50,000 blocks are included, because
   their blocks are read on the server thread.
@@ -210,7 +212,8 @@ Measured on an airship with two propellers of 69 blocks: they add 140 bytes to t
 
 Known limits: contraptions that are not on a sub-level, such as windmills on the ground, are not shown. Small propellers
 that are a single block are missing, because a block entity draws them. A part that starts or stops being a contraption
-shows up after a minute, like other changes to blocks. Parts are never combined into a larger mesh.
+shows up after a minute, like other changes to blocks. Parts are
+never combined into a larger mesh, so many visible ones may be slow to draw. That still has to be measured.
 
 ## Milestones
 

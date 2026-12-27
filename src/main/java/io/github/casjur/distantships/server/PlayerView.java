@@ -44,8 +44,11 @@ public final class PlayerView {
     private static final double SLOW_MODEL_DISTANCE = 1000;
     private static final int UPDATES_BETWEEN_SLOW_MODELS = 600;
 
-    /** Changes in the speed of moving parts, such as propellers, are hard to see from further away than this. */
-    private static final double PART_DISTANCE = 1500;
+    /**
+     * How far away changes in the movement of a part are sent for each block of its size. At that distance it is about
+     * four pixels wide on a screen of 1080 pixels high, and clients stop drawing it.
+     */
+    private static final double DISTANCE_PER_PART_BLOCK = 200;
 
     /** Sub-levels beyond these distances get half and a quarter of the position updates. */
     private static final double HALF_RATE_DISTANCE = 1000;
@@ -179,8 +182,10 @@ public final class PlayerView {
                 continue;
             }
             double distance = distance(subLevel, player);
-            if (last.partMotions != subLevel.partMotions() && distance < PART_DISTANCE
-                    && last.modelVersion == subLevel.modelVersion()) {
+            if (last.partMotions != subLevel.partMotions() && last.modelVersion == subLevel.modelVersion()
+                    && (all || isPoseDue(distance))
+                    && MovingParts.isDifferent(last.partMotions, subLevel.partMotions(), subLevel.partSizes(),
+                            distance / DISTANCE_PER_PART_BLOCK)) {
                 out.accept(new LodPartsPayload(subLevel.networkPose().networkId(), subLevel.partMotions()));
                 last.partMotions = subLevel.partMotions();
             }
