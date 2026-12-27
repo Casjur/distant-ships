@@ -16,6 +16,7 @@ import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -24,6 +25,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 @GameTestHolder(DistantShips.MODID)
 @PrefixGameTestTemplate(false)
@@ -68,6 +70,28 @@ public class PlayerViewTests {
                             modelsOf(id, update(view, store, near.add(900, 0, 0), 5000)), 1L, "models sent at 900");
                     SubLevelContainer.getContainer(helper.getLevel())
                             .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
+                })
+                .thenSucceed();
+    }
+
+    /** Only one sub-level is checked per tick, so at least two of these are unloaded before that. */
+    @GameTest(template = "empty")
+    public static void uncheckedSubLevelsAreNotSentFarAway(GameTestHelper helper) {
+        List<ServerSubLevel> subLevels = Stream.generate(() -> TestSubLevels.assemble(helper)).limit(3).toList();
+        List<UUID> ids = subLevels.stream().map(ServerSubLevel::getUniqueId).toList();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        Vector3dc position = subLevels.getFirst().logicalPose().position();
+        Vec3 far = new Vec3(position.x() + 3000, 0, position.z());
+        helper.startSequence()
+                .thenIdle(1)
+                .thenExecute(() -> subLevels.forEach(subLevel -> unload(helper, subLevel)))
+                .thenWaitUntil(() -> ids.forEach(
+                        id -> helper.assertTrue(hasModel(store, id), "There is no model yet")))
+                .thenExecute(() -> {
+                    List<CustomPacketPayload> sent = update(view, store, far, 5000);
+                    ids.forEach(id -> helper.assertValueEqual(modelsOf(id, sent), 0L, "models sent at 3000"));
+                    ids.forEach(store::forget);
                 })
                 .thenSucceed();
     }

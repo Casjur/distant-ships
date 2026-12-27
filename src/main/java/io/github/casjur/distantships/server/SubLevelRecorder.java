@@ -123,6 +123,11 @@ final class SubLevelRecorder implements SubLevelObserver {
         } else if (store().find(subLevel.getUniqueId()) != null || !isTooSmall(size(subLevel))) {
             // The last chance to notice changes until it is loaded again.
             record((ServerSubLevel) subLevel);
+            KnownSubLevel known = store().find(subLevel.getUniqueId());
+            if (known != null && !known.hasGroupSize()) {
+                // It was never checked. Without a size, it would be sent to everyone.
+                known.setGroup(known.group(), size(subLevel));
+            }
             store().onUnloaded(subLevel.getUniqueId());
         }
     }

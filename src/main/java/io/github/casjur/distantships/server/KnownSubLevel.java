@@ -86,6 +86,10 @@ public final class KnownSubLevel {
         return groupSize;
     }
 
+    boolean hasGroupSize() {
+        return groupSize != Double.MAX_VALUE;
+    }
+
     /**
      * The model, encoded by {@link io.github.casjur.distantships.model.LodModelCodec}, or null if it is not finished
      * yet. Do not change the array.
