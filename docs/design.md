@@ -83,7 +83,7 @@ forget. The channel is optional, so players without the mod can still join.
 An update takes about 0.04 ms for a player on a server that knows 2,000 sub-levels, of which 300 are loaded and moving.
 With 35 players that is about 0.15 ms per tick.
 
-Server owners can set the distance and the speed in `serverconfig/distantships-server.toml` in the world folder.
+Server owners can set the distance and the speed in `config/distantships-server.toml`.
 
 Minecraft cannot draw beyond its far plane, which depends on the render distance. The client draws models beyond that
 closer and smaller, which looks the same.
