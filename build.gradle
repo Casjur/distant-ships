@@ -98,6 +98,8 @@ neoForge {
 
         server {
             server()
+            // Not the folder of the client, so both can run at the same time.
+            gameDirectory = file('run/server')
             programArgument '--nogui'
         }
 
