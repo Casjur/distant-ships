@@ -36,6 +36,20 @@ public class SubLevelStoreTests {
     }
 
     @GameTest(template = "empty")
+    public static void debrisIsIgnored(GameTestHelper helper) {
+        ServerSubLevel debris = TestSubLevels.assemble(helper, 2);
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        helper.startSequence()
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    helper.assertTrue(store.find(debris.getUniqueId()) == null, "The debris is remembered");
+                    remove(helper, debris, SubLevelRemovalReason.UNLOADED);
+                    helper.assertTrue(store.find(debris.getUniqueId()) == null, "The debris is remembered later");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
     public static void deletedSubLevelIsForgotten(GameTestHelper helper) {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         SubLevelStore store = SubLevelStore.get(helper.getLevel());

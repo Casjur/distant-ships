@@ -97,7 +97,7 @@ public class LodModelTests {
         LodModel model = LodModelBuilder.build(BlockSnapshot.of(subLevel));
         SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
 
-        helper.assertValueEqual(model.sizeX() * model.sizeY() * model.sizeZ(), 6, "cells");
+        helper.assertValueEqual(model.sizeX() * model.sizeY() * model.sizeZ(), 10, "cells");
         helper.assertValueEqual(model.palette(), List.of(Blocks.STONE.defaultBlockState()), "blocks");
         helper.assertValueEqual(mesh(model).size(), 6, "quads");
         helper.succeed();

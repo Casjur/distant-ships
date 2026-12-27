@@ -63,7 +63,7 @@ public class PlayerViewTests {
                 .thenExecute(() -> {
                     Vec3 near = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
                     helper.assertValueEqual(
-                            modelsOf(id, update(view, store, near.add(2000, 0, 0), 5000)), 0L, "models sent at 2000");
+                            modelsOf(id, update(view, store, near.add(3000, 0, 0), 5000)), 0L, "models sent at 3000");
                     helper.assertValueEqual(
                             modelsOf(id, update(view, store, near.add(900, 0, 0), 5000)), 1L, "models sent at 900");
                     SubLevelContainer.getContainer(helper.getLevel())

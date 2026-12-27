@@ -110,7 +110,7 @@ final class SubLevelRecorder implements SubLevelObserver {
         changed.remove((ServerSubLevel) subLevel);
         if (reason == SubLevelRemovalReason.REMOVED) {
             SubLevelStore.get(level).forget(subLevel.getUniqueId());
-        } else {
+        } else if (SubLevelStore.get(level).find(subLevel.getUniqueId()) != null || !isTooSmall(size(subLevel))) {
             // The last chance to notice changes until it is loaded again.
             record((ServerSubLevel) subLevel);
         }
@@ -137,10 +137,34 @@ final class SubLevelRecorder implements SubLevelObserver {
             ServerSubLevel next = toCheck.iterator().next();
             toCheck.remove(next);
             if (!next.isRemoved()) {
-                record(next);
-                recordGroup(next);
+                check(next);
             }
         }
+    }
+
+    private void check(ServerSubLevel subLevel) {
+        Collection<SubLevel> connected = SubLevelHelper.getConnectedChain(subLevel);
+        double size = size(connected.toArray(SubLevel[]::new));
+        if (isTooSmall(size)) {
+            SubLevelStore.get(level).forget(subLevel.getUniqueId());
+        } else {
+            record(subLevel);
+            recordGroup(connected, size);
+        }
+    }
+
+    private static boolean isTooSmall(double size) {
+        return size < ServerConfig.MIN_SIZE.get();
+    }
+
+    /** Returns the longest side of the space that the sub-levels take up together, in blocks. */
+    private static double size(SubLevel... subLevels) {
+        BoundingBox3d bounds = new BoundingBox3d(subLevels[0].boundingBox());
+        for (SubLevel subLevel : subLevels) {
+            bounds.expandTo(subLevel.boundingBox());
+        }
+        return Math.max(bounds.maxX() - bounds.minX(),
+                Math.max(bounds.maxY() - bounds.minY(), bounds.maxZ() - bounds.minZ()));
     }
 
     private void record(ServerSubLevel subLevel) {
@@ -183,17 +207,10 @@ final class SubLevelRecorder implements SubLevelObserver {
         return new Result(fingerprint, bytes, model.center(), model.radius());
     }
 
-    /** Gives all sub-levels that are connected to this one the same group, and measures the whole group. */
-    private void recordGroup(ServerSubLevel subLevel) {
+    /** Gives all sub-levels that are connected to each other the same group. */
+    private void recordGroup(Collection<SubLevel> connected, double size) {
         SubLevelStore store = SubLevelStore.get(level);
-        Collection<SubLevel> connected = SubLevelHelper.getConnectedChain(subLevel);
         UUID group = connected.stream().map(SubLevel::getUniqueId).min(UUID::compareTo).orElseThrow();
-
-        BoundingBox3d bounds = new BoundingBox3d(subLevel.boundingBox());
-        connected.forEach(member -> bounds.expandTo(member.boundingBox()));
-        double size = Math.max(bounds.maxX() - bounds.minX(),
-                Math.max(bounds.maxY() - bounds.minY(), bounds.maxZ() - bounds.minZ()));
-
         for (SubLevel member : connected) {
             KnownSubLevel known = store.find(member.getUniqueId());
             if (known != null) {
