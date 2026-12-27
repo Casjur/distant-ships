@@ -12,13 +12,15 @@ import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
-import io.github.casjur.distantships.model.LodModel;
+import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.model.LodModelBuilder;
 import io.github.casjur.distantships.model.LodModelCodec;
+import io.github.casjur.distantships.network.LodPartMotion;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -106,8 +108,13 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     @Override
     public void onSubLevelAdded(SubLevel subLevel) {
-        // Its blocks may not be there yet, so wait for the next tick.
-        toCheck.add((ServerSubLevel) subLevel);
+        // Its moving parts appear later than its blocks, so look again after a while. If it is known, the old model is
+        // still right until then.
+        onBlocksChanged((ServerSubLevel) subLevel);
+        if (store().find(subLevel.getUniqueId()) == null) {
+            // Its blocks may not be there yet, so wait for the next tick.
+            toCheck.add((ServerSubLevel) subLevel);
+        }
     }
 
     private void onBlocksChanged(ServerSubLevel subLevel) {
@@ -190,14 +197,20 @@ final class SubLevelRecorder implements SubLevelObserver {
         }
 
         KnownSubLevel known = store().update(subLevel);
+        MovingParts parts = MovingParts.of(subLevel, snapshot.min());
+        List<BlockSnapshot> partSnapshots = parts.blocks();
+        List<LodPartMotion> motions = parts.motions();
         int request = known.requestModel();
         long lastFingerprint = known.fingerprint();
         CompletableFuture
-                .supplyAsync(() -> makeModel(snapshot, lastFingerprint), Util.backgroundExecutor())
+                .supplyAsync(() -> makeModel(snapshot, partSnapshots, lastFingerprint), Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
                     if (result != null) {
                         known.finishModel(request, result.fingerprint(), result.model(), result.center(),
-                                result.radius());
+                                result.radius(), motions);
+                    }
+                    if (!subLevel.isRemoved()) {
+                        known.setParts(request, parts);
                     }
                 }, level.getServer())
                 .exceptionally(error -> {
@@ -208,18 +221,22 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     /** Returns null if the blocks have not changed. */
     @Nullable
-    private static Result makeModel(BlockSnapshot snapshot, long lastFingerprint) {
+    private static Result makeModel(BlockSnapshot snapshot, List<BlockSnapshot> parts, long lastFingerprint) {
         long fingerprint = snapshot.fingerprint();
+        for (BlockSnapshot part : parts) {
+            fingerprint = fingerprint * 31 + part.fingerprint();
+        }
         if (fingerprint == lastFingerprint) {
             return null;
         }
-        LodModel model = LodModelBuilder.build(snapshot);
+        LodAssembly model = new LodAssembly(
+                LodModelBuilder.build(snapshot), parts.stream().map(LodModelBuilder::build).toList());
         byte[] bytes = LodModelCodec.encode(model);
         while (bytes.length > LodModelCodec.MAX_BYTES) {
             model = model.coarser();
             bytes = LodModelCodec.encode(model);
         }
-        return new Result(fingerprint, bytes, model.center(), model.radius());
+        return new Result(fingerprint, bytes, model.body().center(), model.body().radius());
     }
 
     /** Gives all sub-levels that are connected to each other the same group. */

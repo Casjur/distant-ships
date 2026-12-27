@@ -3,6 +3,7 @@ package io.github.casjur.distantships.network;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.LodModelCodec;
 import io.netty.buffer.ByteBuf;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -15,14 +16,17 @@ import net.minecraft.resources.ResourceLocation;
  *
  * @param subLevelId Sable's id of the sub-level
  * @param model      the model, encoded by {@link LodModelCodec}
+ * @param motions    for the parts of the model
  */
-public record LodModelPayload(UUID subLevelId, LodPose pose, byte[] model) implements CustomPacketPayload {
+public record LodModelPayload(UUID subLevelId, LodPose pose, byte[] model, List<LodPartMotion> motions)
+        implements CustomPacketPayload {
     public static final Type<LodModelPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(DistantShips.MODID, "model"));
     public static final StreamCodec<ByteBuf, LodModelPayload> STREAM_CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC, LodModelPayload::subLevelId,
             LodPose.STREAM_CODEC, LodModelPayload::pose,
             ByteBufCodecs.byteArray(LodModelCodec.MAX_BYTES), LodModelPayload::model,
+            LodPartMotion.STREAM_CODEC.apply(ByteBufCodecs.list()), LodModelPayload::motions,
             LodModelPayload::new);
 
     @Override

@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,6 +44,22 @@ public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedC
                 new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ()),
                 new BlockPos(bounds.maxX(), bounds.maxY(), bounds.maxZ()),
                 sections);
+    }
+
+    /** Copies all blocks between two corners. Must be called on the thread that owns them. */
+    public static BlockSnapshot of(BlockGetter blocks, BlockPos min, BlockPos max) {
+        Long2ObjectMap<PalettedContainer<BlockState>> sections = new Long2ObjectOpenHashMap<>();
+        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
+            BlockState state = blocks.getBlockState(pos);
+            if (!state.isAir()) {
+                sections.computeIfAbsent(SectionPos.asLong(pos), unused -> new PalettedContainer<>(
+                                Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(),
+                                PalettedContainer.Strategy.SECTION_STATES))
+                        .set(SectionPos.sectionRelative(pos.getX()), SectionPos.sectionRelative(pos.getY()),
+                                SectionPos.sectionRelative(pos.getZ()), state);
+            }
+        }
+        return new BlockSnapshot(min, max, sections);
     }
 
     /** Returns a number that is practically always different if the blocks are. Only valid until the game stops. */

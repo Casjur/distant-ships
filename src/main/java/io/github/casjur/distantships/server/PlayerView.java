@@ -1,6 +1,8 @@
 package io.github.casjur.distantships.server;
 
 import io.github.casjur.distantships.network.LodModelPayload;
+import io.github.casjur.distantships.network.LodPartMotion;
+import io.github.casjur.distantships.network.LodPartsPayload;
 import io.github.casjur.distantships.network.LodPose;
 import io.github.casjur.distantships.network.LodPosesPayload;
 import io.github.casjur.distantships.network.LodRemovePayload;
@@ -41,6 +43,9 @@ public final class PlayerView {
     /** Changed models beyond this distance are sent at most once per this many updates, which is 5 minutes. */
     private static final double SLOW_MODEL_DISTANCE = 1000;
     private static final int UPDATES_BETWEEN_SLOW_MODELS = 600;
+
+    /** Changes in the speed of moving parts, such as propellers, are hard to see from further away than this. */
+    private static final double PART_DISTANCE = 1500;
 
     /** Sub-levels beyond these distances get half and a quarter of the position updates. */
     private static final double HALF_RATE_DISTANCE = 1000;
@@ -170,10 +175,15 @@ public final class PlayerView {
         List<LodPose> poses = new ArrayList<>();
         for (Sent last : candidates) {
             KnownSubLevel subLevel = last.subLevel;
-            if (last.pose == subLevel.networkPose()) {
+            if (last.pose == subLevel.networkPose() && last.partMotions == subLevel.partMotions()) {
                 continue;
             }
             double distance = distance(subLevel, player);
+            if (last.partMotions != subLevel.partMotions() && distance < PART_DISTANCE
+                    && last.modelVersion == subLevel.modelVersion()) {
+                out.accept(new LodPartsPayload(subLevel.networkPose().networkId(), subLevel.partMotions()));
+                last.partMotions = subLevel.partMotions();
+            }
             if ((all || isPoseDue(distance)) && isMovementVisible(subLevel, last.pose, distance)) {
                 poses.add(subLevel.networkPose());
                 last.pose = subLevel.networkPose();
@@ -198,7 +208,8 @@ public final class PlayerView {
             }
             bytes += size;
             iterator.remove();
-            out.accept(new LodModelPayload(subLevel.id(), subLevel.networkPose(), subLevel.model()));
+            out.accept(new LodModelPayload(
+                    subLevel.id(), subLevel.networkPose(), subLevel.model(), subLevel.partMotions()));
             Sent now = new Sent(subLevel, updates);
             sent.put(subLevel, now);
             movable.add(now);
@@ -226,12 +237,14 @@ public final class PlayerView {
         private final int modelVersion;
         private final int modelUpdate;
         private LodPose pose;
+        private List<LodPartMotion> partMotions;
 
         private Sent(KnownSubLevel subLevel, int update) {
             this.subLevel = subLevel;
             modelVersion = subLevel.modelVersion();
             modelUpdate = update;
             pose = subLevel.networkPose();
+            partMotions = subLevel.partMotions();
         }
     }
 }

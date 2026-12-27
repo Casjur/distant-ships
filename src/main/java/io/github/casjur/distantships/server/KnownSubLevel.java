@@ -2,8 +2,10 @@ package io.github.casjur.distantships.server;
 
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
+import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPose;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import org.joml.Quaternionf;
@@ -29,6 +31,9 @@ public final class KnownSubLevel {
     /** The middle of the model, in the coordinates of Sable's plot. */
     private final Vector3d modelCenter = new Vector3d();
     private double modelRadius;
+    /** How the parts of the model move. Replaced when it changes. */
+    private List<LodPartMotion> partMotions = List.of();
+    private MovingParts movingParts = MovingParts.NONE;
     private int modelVersion;
     /** The number of times that a new model was started, to recognise models that are finished too late. */
     private int modelRequests;
@@ -59,6 +64,7 @@ public final class KnownSubLevel {
         this.model = saved.model();
         this.modelCenter.set(saved.modelCenter());
         this.modelRadius = saved.modelRadius();
+        this.partMotions = saved.partMotions();
         updateNetworkPose();
     }
 
@@ -109,6 +115,10 @@ public final class KnownSubLevel {
         return networkPose;
     }
 
+    List<LodPartMotion> partMotions() {
+        return partMotions;
+    }
+
     /** The distance from the middle of the model to its corners, in blocks. */
     double modelRadius() {
         return modelRadius;
@@ -138,8 +148,32 @@ public final class KnownSubLevel {
         return ++modelRequests;
     }
 
+    /** Notices when parts start to move differently. An unloaded sub-level keeps the last motion. */
+    void updateParts() {
+        if (!movingParts.contraptions().isEmpty()) {
+            List<LodPartMotion> motions = movingParts.motions();
+            if (MovingParts.isDifferent(partMotions, motions)) {
+                partMotions = motions;
+                store.onChanged(this);
+            }
+        }
+    }
+
+    /** Has to be called when the sub-level is unloaded, because the parts do not exist any more then. */
+    void forgetParts() {
+        movingParts = MovingParts.NONE;
+    }
+
+    /** Sets the parts to watch, unless a newer model was requested in the meantime. They have to match the model. */
+    void setParts(int request, MovingParts parts) {
+        if (request == modelRequests) {
+            movingParts = parts;
+        }
+    }
+
     /** Sets the model, unless a newer one was requested in the meantime. */
-    void finishModel(int request, long newFingerprint, byte[] newModel, Vector3dc newCenter, double newRadius) {
+    void finishModel(int request, long newFingerprint, byte[] newModel, Vector3dc newCenter, double newRadius,
+            List<LodPartMotion> newMotions) {
         if (request != modelRequests) {
             return;
         }
@@ -148,6 +182,7 @@ public final class KnownSubLevel {
             model = newModel;
             modelCenter.set(newCenter);
             modelRadius = newRadius;
+            partMotions = newMotions;
             modelVersion++;
             updateNetworkPose();
             store.onChanged(this);
@@ -162,6 +197,6 @@ public final class KnownSubLevel {
 
     SavedSubLevel toSaved() {
         return new SavedSubLevel(
-                id, group, groupSize, new Pose3d(pose), model, new Vector3d(modelCenter), modelRadius);
+                id, group, groupSize, new Pose3d(pose), model, new Vector3d(modelCenter), modelRadius, partMotions);
     }
 }

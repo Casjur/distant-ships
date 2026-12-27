@@ -4,9 +4,11 @@ import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelCodec;
 import io.github.casjur.distantships.network.LodModelPayload;
+import io.github.casjur.distantships.network.LodPartsPayload;
 import io.github.casjur.distantships.network.LodPayloads;
 import io.github.casjur.distantships.network.LodPose;
 import io.github.casjur.distantships.network.LodPosesPayload;
@@ -22,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -52,7 +55,8 @@ final class DistantModels {
 
     @SubscribeEvent
     static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
-        LodPayloads.register(event, DistantModels::onModel, DistantModels::onPoses, DistantModels::onRemove);
+        LodPayloads.register(event, DistantModels::onModel, DistantModels::onPoses,
+                DistantModels::onParts, DistantModels::onRemove);
     }
 
     private static void onModel(LodModelPayload payload, IPayloadContext context) {
@@ -64,21 +68,22 @@ final class DistantModels {
         } else {
             model.motion().moveTo(pose, Util.getMillis());
         }
-        loadModel(model, payload.model());
+        loadModel(model, payload);
     }
 
-    private static void loadModel(DistantModel target, byte[] bytes) {
-        int request = target.startModel(bytes);
+    private static void loadModel(DistantModel target, LodModelPayload payload) {
+        byte[] bytes = payload.model();
+        int request = target.startModel(bytes, payload.motions());
         HolderGetter<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
         CompletableFuture
                 .supplyAsync(() -> {
-                    LodModel model = decode(bytes, blocks);
-                    return new Result(model, LodLevel.of(model));
+                    LodAssembly model = decode(bytes, blocks);
+                    return new Result(model, pieces(model).map(LodLevel::of).toList());
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
                     // The model may have been removed in the meantime.
                     if (MODELS.containsValue(target)) {
-                        target.finishModel(request, result.model(), result.levels());
+                        target.finishModel(request, result.model(), result.levels(), Util.getMillis());
                     }
                 }, Minecraft.getInstance())
                 .exceptionally(error -> {
@@ -93,17 +98,27 @@ final class DistantModels {
         HolderGetter<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
         CompletableFuture
                 .supplyAsync(() -> {
-                    LodModel model = decode(bytes, blocks);
-                    return Optional.ofNullable(LodMesh.Data.of(builder -> DetailedMesher.mesh(model, builder)));
+                    return pieces(decode(bytes, blocks)).map(DistantModels::makeTexturedMesh).toList();
                 }, Util.backgroundExecutor())
-                .thenAcceptAsync(data -> target.finishTexturedMesh(request, data.orElse(null)), Minecraft.getInstance())
+                .thenAcceptAsync(meshes -> target.finishTexturedMeshes(request, meshes), Minecraft.getInstance())
                 .exceptionally(error -> {
                     DistantShips.LOGGER.error("Could not make textures for {}", target.subLevelId(), error);
                     return null;
                 });
     }
 
-    private static LodModel decode(byte[] bytes, HolderGetter<Block> blocks) {
+    private static Stream<LodModel> pieces(LodAssembly model) {
+        return Stream.concat(Stream.of(model.body()), model.parts().stream());
+    }
+
+    /** Very large models have cells of several blocks, and those have no textures. */
+    private static Optional<LodMesh.Data> makeTexturedMesh(LodModel model) {
+        return model.cellSize() > 1
+                ? Optional.empty()
+                : Optional.ofNullable(LodMesh.Data.of(builder -> DetailedMesher.mesh(model, builder)));
+    }
+
+    private static LodAssembly decode(byte[] bytes, HolderGetter<Block> blocks) {
         try {
             return LodModelCodec.decode(bytes, blocks);
         } catch (IOException e) {
@@ -117,6 +132,13 @@ final class DistantModels {
             if (model != null) {
                 model.motion().moveTo(pose, Util.getMillis());
             }
+        }
+    }
+
+    private static void onParts(LodPartsPayload payload, IPayloadContext context) {
+        DistantModel model = MODELS.get(payload.networkId());
+        if (model != null) {
+            model.changePartMotions(payload.motions(), Util.getMillis());
         }
     }
 
@@ -168,12 +190,9 @@ final class DistantModels {
         Set<DistantModel> combined = STILL_MODELS.prepare(camera, event.getModelViewMatrix(), event.getFrustum(),
                 maxDistance, model -> !hidden.contains(model) && !separate.contains(model), draws);
         for (DistantModel model : MODELS.values()) {
-            if (!hidden.contains(model) && !combined.contains(model)) {
-                LodDraw draw = model.prepare(camera, event.getModelViewMatrix(), event.getProjectionMatrix(),
-                        event.getFrustum(), maxDistance, now);
-                if (draw != null) {
-                    draws.add(draw);
-                }
+            if (!hidden.contains(model)) {
+                model.prepare(camera, event.getModelViewMatrix(), pixelsPerBlockAtOneBlock, event.getFrustum(),
+                        maxDistance, now, combined.contains(model), draws);
             }
         }
         LodMesh.drawAll(draws, event.getProjectionMatrix());
@@ -195,5 +214,5 @@ final class DistantModels {
                 && subLevel.isFinalized();
     }
 
-    private record Result(LodModel model, List<LodLevel> levels) {}
+    private record Result(LodAssembly model, List<List<LodLevel>> levels) {}
 }

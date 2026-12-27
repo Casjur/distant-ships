@@ -137,13 +137,14 @@ public final class SubLevelStore {
         return removals;
     }
 
-    /** Notices which loaded sub-levels have moved. */
+    /** Notices which loaded sub-levels, or parts of them, have moved. */
     void updatePoses(ServerSubLevelContainer container) {
         active.clear();
         for (ServerSubLevel subLevel : container.getAllSubLevels()) {
             KnownSubLevel known = subLevels.get(subLevel.getUniqueId());
             if (known != null && !subLevel.isRemoved()) {
                 known.setPose(subLevel.logicalPose());
+                known.updateParts();
                 active.add(known);
                 recentlyUnloaded.remove(known);
             }
@@ -157,6 +158,7 @@ public final class SubLevelStore {
     void onUnloaded(UUID id) {
         KnownSubLevel subLevel = subLevels.get(id);
         if (subLevel != null) {
+            subLevel.forgetParts();
             recentlyUnloaded.put(subLevel, level.getServer().getTickCount());
         }
     }

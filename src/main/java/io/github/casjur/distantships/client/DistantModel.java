@@ -1,14 +1,14 @@
 package io.github.casjur.distantships.client;
 
-import io.github.casjur.distantships.model.LodModel;
-import io.github.casjur.distantships.model.LodQuad;
+import io.github.casjur.distantships.model.LodAssembly;
+import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPose;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -18,26 +18,28 @@ import org.joml.Vector3d;
 
 /** A sub-level that the server told this client about. Only use it on the render thread. */
 final class DistantModel implements AutoCloseable {
+    private static final long MILLIS_BEFORE_STILL = 60_000;
+    private static final int MAX_COMBINABLE_QUADS = 2000;
+    /** Parts that look smaller than this are not drawn. */
+    private static final double MIN_PART_PIXELS = 4;
+
     private final UUID subLevelId;
     private final LodMotion motion;
     /** The number of models that were received, to recognise ones that are finished too late. */
     private int modelRequests;
     private int version;
-    /** A block has to be this many pixels wide to show its texture. */
-    private static final double MIN_TEXTURED_PIXELS = 3;
 
-    private static final long MILLIS_BEFORE_STILL = 60_000;
-    private static final int MAX_COMBINABLE_QUADS = 2000;
-
-    /** Starts with the most detailed one. Empty until the model is ready. */
-    private final List<Level> levels = new ArrayList<>();
-    /** Has textures. Only made while the model is nearby, because it takes much more memory. */
-    @Nullable
-    private LodMesh texturedMesh;
-    private boolean isTexturedMeshRequested;
     /** The model as it was received. Unpacked, it can take a hundred times more memory. */
     private byte[] encodedModel;
+    /** The last known motions of the parts. They can belong to a model that is not finished yet. */
+    private List<LodPartMotion> partMotions = List.of();
+
+    /** Null until the model is ready, or if there is nothing to see. */
+    @Nullable
+    private LodPiece body;
+    private List<DistantPart> parts = List.of();
     private Vector3d halfSize = new Vector3d();
+    private boolean isTexturedMeshRequested;
 
     DistantModel(UUID subLevelId, LodPose pose, long nowMillis) {
         this.subLevelId = subLevelId;
@@ -61,29 +63,27 @@ final class DistantModel implements AutoCloseable {
         return motion.millisSinceMove(nowMillis) > MILLIS_BEFORE_STILL;
     }
 
-    /** Whether the model can be part of a larger mesh. There is little to win for models with many quads. */
+    /** Whether the body can be part of a larger mesh. There is little to win for models with many quads. */
     boolean isCombinable() {
-        return !levels.isEmpty() && levels.getFirst().quads.size() <= MAX_COMBINABLE_QUADS;
+        return body != null && body.quadCount() <= MAX_COMBINABLE_QUADS;
     }
 
-    /** The space that the model takes up in the level, while it stands still. */
+    /** Only call this if {@link #isCombinable}. */
+    LodPiece body() {
+        return body;
+    }
+
+    /** The space that the body takes up in the level, while it stands still. */
     AABB bounds() {
         double size = 2 * halfSize.length();
         Vector3d center = motion.center(Long.MAX_VALUE);
         return AABB.ofSize(new Vec3(center.x, center.y, center.z), size, size, size);
     }
 
-    /** From the cells of a level to the middle of the model, but turned like it is in the level. */
-    Matrix4f cellsToCenter(Level level, Quaternionf rotation) {
-        return new Matrix4f()
-                .rotate(rotation)
-                .translate((float) -halfSize.x, (float) -halfSize.y, (float) -halfSize.z)
-                .scale(level.cellSize);
-    }
-
     /** Remembers a new model, which replaces the current one when it is finished. */
-    int startModel(byte[] newModel) {
+    int startModel(byte[] newModel, List<LodPartMotion> motions) {
         encodedModel = newModel;
+        partMotions = motions;
         return ++modelRequests;
     }
 
@@ -95,100 +95,129 @@ final class DistantModel implements AutoCloseable {
         return encodedModel;
     }
 
-    /** Sets the model, unless a newer one was received in the meantime. */
-    void finishModel(int request, LodModel model, List<LodLevel> newLevels) {
+    void changePartMotions(List<LodPartMotion> motions, long nowMillis) {
+        partMotions = motions;
+        if (motions.size() == parts.size()) {
+            for (int i = 0; i < motions.size(); i++) {
+                parts.get(i).changeTo(motions.get(i), nowMillis);
+            }
+        }
+    }
+
+    /**
+     * Sets the model, unless a newer one was received in the meantime.
+     *
+     * @param levels for the body, followed by each of the parts
+     */
+    void finishModel(int request, LodAssembly model, List<List<LodLevel>> levels, long nowMillis) {
         if (request != modelRequests) {
             return;
         }
         close();
-        for (LodLevel level : newLevels) {
-            if (!level.quads().isEmpty()) {
-                levels.add(new Level(level.cellSize(), level.quads()));
+        LodPiece newBody = new LodPiece(model.body(), levels.getFirst(), model.body().center());
+        body = newBody.isEmpty() ? null : newBody;
+        halfSize = new Vector3d(model.body().sizeX(), model.body().sizeY(), model.body().sizeZ())
+                .mul(model.body().cellSize() / 2.0);
+
+        List<DistantPart> newParts = new ArrayList<>();
+        if (partMotions.size() == model.parts().size()) {
+            for (int i = 0; i < partMotions.size(); i++) {
+                LodPiece piece = new LodPiece(model.parts().get(i), levels.get(i + 1), new Vector3d(0.5, 0.5, 0.5));
+                newParts.add(new DistantPart(piece, partMotions.get(i), nowMillis));
             }
         }
-        halfSize = new Vector3d(model.sizeX(), model.sizeY(), model.sizeZ()).mul(model.cellSize() / 2.0);
+        parts = newParts;
     }
 
-    /** Sets the mesh with textures, unless it is not needed any more. */
-    void finishTexturedMesh(int request, @Nullable LodMesh.Data data) {
-        if (data == null) {
+    /**
+     * Sets the meshes with textures, unless they are not needed any more.
+     *
+     * @param meshes for the body, followed by each of the parts
+     */
+    void finishTexturedMeshes(int request, List<Optional<LodMesh.Data>> meshes) {
+        if (request != modelRequests || !isTexturedMeshRequested || body == null) {
+            meshes.forEach(data -> data.ifPresent(LodMesh.Data::close));
             return;
         }
-        if (request == modelRequests && isTexturedMeshRequested && texturedMesh == null) {
-            texturedMesh = new LodMesh(data);
-        } else {
-            data.close();
+        meshes.getFirst().ifPresent(data -> body.setTexturedMesh(new LodMesh(data)));
+        for (int i = 0; i < parts.size(); i++) {
+            LodPiece piece = parts.get(i).piece();
+            meshes.get(i + 1).ifPresent(data -> piece.setTexturedMesh(new LodMesh(data)));
         }
     }
 
     /**
      * Decides what to draw in this frame.
      *
-     * @param maxDistance models further away than this are drawn closer and smaller
-     * @return null if there is nothing to see
+     * @param maxDistance    models further away than this are drawn closer and smaller
+     * @param isBodyCombined whether the body is already drawn as part of a larger mesh
      */
-    @Nullable
-    LodDraw prepare(Vec3 camera, Matrix4f modelView, Matrix4f projection, Frustum frustum, double maxDistance,
-            long nowMillis) {
-        if (levels.isEmpty()) {
-            return null;
+    void prepare(Vec3 camera, Matrix4f modelView, double pixelsPerBlockAtOneBlock, Frustum frustum,
+            double maxDistance, long nowMillis, boolean isBodyCombined, List<LodDraw> draws) {
+        if (body == null || isBodyCombined && parts.isEmpty()) {
+            return;
         }
 
         Vector3d center = motion.center(nowMillis).sub(camera.x, camera.y, camera.z);
         double distance = Math.max(center.length(), 1);
-        double pixelsPerBlock = projection.m11() * Minecraft.getInstance().getWindow().getHeight() / 2 / distance;
+        double pixelsPerBlock = pixelsPerBlockAtOneBlock / distance;
         double shrink = shrinkFactor(distance, maxDistance);
         center.mul(shrink);
-        double radius = halfSize.length() * shrink;
-        AABB bounds = AABB.ofSize(camera.add(center.x, center.y, center.z), 2 * radius, 2 * radius, 2 * radius);
-        if (!frustum.isVisible(bounds)) {
-            return null;
-        }
-
-        boolean isTextured = texturedMesh != null && pixelsPerBlock >= MIN_TEXTURED_PIXELS;
-        Level level = isTextured ? levels.getFirst() : chooseLevel(pixelsPerBlock);
         Quaternionf rotation = motion.rotation(nowMillis);
-        Matrix4f transform = new Matrix4f(modelView)
-                .translate((float) center.x, (float) center.y, (float) center.z)
-                .scale((float) shrink)
-                .mul(cellsToCenter(level, rotation));
-        return isTextured
-                ? new LodDraw(texturedMesh, LodMesh.Kind.TEXTURED, transform, rotation)
-                : new LodDraw(level.mesh(), LodMesh.Kind.PLAIN, transform, rotation);
+
+        if (!isBodyCombined && isVisible(center, body, shrink, camera, frustum)) {
+            draws.add(body.draw(pivotToView(modelView, center, shrink), rotation, pixelsPerBlock));
+        }
+        for (DistantPart part : parts) {
+            if (part.piece().isEmpty() || part.piece().radius() * 2 * pixelsPerBlock < MIN_PART_PIXELS) {
+                continue;
+            }
+            Vector3d fromBody = new Vector3d(part.position(nowMillis)).sub(halfSize);
+            Vector3d position = rotation.transform(fromBody).mul(shrink).add(center);
+            if (isVisible(position, part.piece(), shrink, camera, frustum)) {
+                Quaternionf partRotation = rotation.mul(part.rotation(nowMillis), new Quaternionf());
+                draws.add(part.piece().draw(pivotToView(modelView, position, shrink), partRotation, pixelsPerBlock));
+            }
+        }
+    }
+
+    /** @param position of the point that the piece turns around, measured from the camera */
+    private static boolean isVisible(
+            Vector3d position, LodPiece piece, double shrink, Vec3 camera, Frustum frustum) {
+        double size = 2 * piece.radius() * shrink;
+        return frustum.isVisible(AABB.ofSize(camera.add(position.x, position.y, position.z), size, size, size));
+    }
+
+    private static Matrix4f pivotToView(Matrix4f modelView, Vector3d position, double shrink) {
+        return new Matrix4f(modelView)
+                .translate((float) position.x, (float) position.y, (float) position.z)
+                .scale((float) shrink);
     }
 
     /**
-     * Makes or removes the mesh with textures, depending on the distance.
+     * Makes or removes the meshes with textures, depending on the distance.
      *
-     * @param requests is given this model if it needs a mesh with textures
-     * @return whether the model should be drawn with textures
+     * @param requests is given this model if it needs meshes with textures
+     * @return whether the body should be drawn with textures
      */
     boolean updateTexturedMesh(
             Vec3 camera, double pixelsPerBlockAtOneBlock, long nowMillis, Consumer<DistantModel> requests) {
-        if (levels.isEmpty()) {
+        if (body == null) {
             return false;
         }
         double distance = Math.max(motion.center(nowMillis).distance(camera.x, camera.y, camera.z), 1);
         double pixelsPerBlock = pixelsPerBlockAtOneBlock / distance;
-        if (pixelsPerBlock >= MIN_TEXTURED_PIXELS) {
-            if (!isTexturedMeshRequested && levels.getFirst().cellSize == 1) {
+        if (pixelsPerBlock >= LodPiece.MIN_TEXTURED_PIXELS) {
+            if (!isTexturedMeshRequested) {
                 isTexturedMeshRequested = true;
                 requests.accept(this);
             }
-        } else if (pixelsPerBlock < MIN_TEXTURED_PIXELS / 2) {
-            closeTexturedMesh();
+        } else if (pixelsPerBlock < LodPiece.MIN_TEXTURED_PIXELS / 2) {
+            body.setTexturedMesh(null);
+            parts.forEach(part -> part.piece().setTexturedMesh(null));
+            isTexturedMeshRequested = false;
         }
-        return texturedMesh != null && pixelsPerBlock >= MIN_TEXTURED_PIXELS;
-    }
-
-    /** Chooses the least detailed level that still looks good: one whose cells are one or two pixels wide. */
-    Level chooseLevel(double pixelsPerBlock) {
-        for (Level level : levels) {
-            if (level.cellSize * pixelsPerBlock >= 1) {
-                return level;
-            }
-        }
-        return levels.getLast();
+        return body.hasTexturedMesh() && pixelsPerBlock >= LodPiece.MIN_TEXTURED_PIXELS;
     }
 
     /**
@@ -206,47 +235,13 @@ final class DistantModel implements AutoCloseable {
 
     @Override
     public void close() {
-        levels.forEach(Level::close);
-        levels.clear();
-        version++;
-        closeTexturedMesh();
-    }
-
-    private void closeTexturedMesh() {
-        if (texturedMesh != null) {
-            texturedMesh.close();
-            texturedMesh = null;
+        if (body != null) {
+            body.close();
         }
+        parts.forEach(part -> part.piece().close());
+        body = null;
+        parts = List.of();
         isTexturedMeshRequested = false;
-    }
-
-    static final class Level {
-        private final int cellSize;
-        private final List<LodQuad> quads;
-        /** Only made when it is needed, because most models are drawn as part of a larger mesh. */
-        @Nullable
-        private LodMesh mesh;
-
-        private Level(int cellSize, List<LodQuad> quads) {
-            this.cellSize = cellSize;
-            this.quads = quads;
-        }
-
-        List<LodQuad> quads() {
-            return quads;
-        }
-
-        private LodMesh mesh() {
-            if (mesh == null) {
-                mesh = new LodMesh(LodMesh.Data.of(quads));
-            }
-            return mesh;
-        }
-
-        private void close() {
-            if (mesh != null) {
-                mesh.close();
-            }
-        }
+        version++;
     }
 }

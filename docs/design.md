@@ -76,6 +76,8 @@ world. `SubLevelRecorder` keeps it up to date:
 - Sable does not tell when blocks change, but NeoForge has an event for blocks that notify their neighbors, which
   practically every change does. A sub-level is checked one minute after its first change, so building does not cause a
   new model for every block. For other blocks in the world, the event costs about 20 ns.
+- A sub-level that loads is checked after a minute as well, because its moving parts appear later than its blocks. A new
+  one is also checked right away.
 - All loaded sub-levels are also checked every 10 minutes, for the few changes without an event.
 - At most one sub-level is checked per tick. A model is only built again if the blocks changed, and only sent again if
   the change is visible from outside.
@@ -98,8 +100,8 @@ sub-levels that are deleted while the mod is not installed stay in the list.
 
 ## Networking
 
-There are three messages, all from the server to the client: a new or changed model, new positions, and models to
-forget. The channel is optional, so players without the mod can still join.
+There are four messages, all from the server to the client: a new or changed model, new positions, changes in how parts
+move, and models to forget. The channel is optional, so players without the mod can still join.
 
 - Each player gets an update twice per second. A tenth of the players gets one in each tick, so the work is spread
   evenly.
@@ -194,16 +196,28 @@ model and position. Sable can list everything a sub-level is connected to, so th
 - Parts are sent relative to the main part, in one message, and only when they move.
 - Parts that would look smaller than a few pixels are skipped.
 
-**Contraptions**, such as propellers. Current models leave these out. Sable gives access to their blocks and
-their position within the sub-level, without needing Create, so each can become an extra part with its own model.
-Exact angles do not matter from far away, so the client can keep a part spinning from its speed alone.
+**Contraptions**, such as propellers. Sable gives access to their blocks and their position within the sub-level, without
+needing Create. Each becomes a part with its own mesh, stored together with the model of the sub-level:
+
+- The server compares the rotation in the last two ticks to know the speed, twice per second. It only sends a message
+  when the speed or position changes, to players within 1500 blocks. Clients keep parts turning by themselves.
+- An unloaded sub-level keeps the last speed, so its propellers do not freeze.
+- Parts that look smaller than 4 pixels are not drawn. The largest 32 parts of up to 50,000 blocks are included, because
+  their blocks are read on the server thread.
+
+Measured on an airship with two propellers of 69 blocks: they add 140 bytes to the model, reading their blocks takes
+1 ms or less, and measuring their speed 0.0025 ms.
+
+Known limits: contraptions that are not on a sub-level, such as windmills on the ground, are not shown. Small propellers
+that are a single block are missing, because a block entity draws them. A part that starts or stops being a contraption
+shows up after a minute, like other changes to blocks. Parts are never combined into a larger mesh.
 
 ## Milestones
 
 1. Done: draw a simplified model of a real sub-level in singleplayer, following its position and rotation.
 2. Done: the server's list of sub-levels, including unloaded ones.
 3. Done: networking, tested on a local dedicated server.
-4. Moving parts: contraptions and connected sub-levels.
+4. Moving parts: contraptions are done, connected sub-levels are not.
 5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
 6. Done: large numbers of sub-levels, up to tens of thousands.
 

@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
+import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.model.LodLight;
 import io.github.casjur.distantships.model.LodMesher;
 import io.github.casjur.distantships.model.LodModel;
@@ -130,11 +131,14 @@ public class LodModelTests {
 
     @GameTest(template = "empty")
     public static void modelSurvivesEncoding(GameTestHelper helper) throws IOException {
-        LodModel model = LodModelBuilder.build(stoneCube(5, pos -> isShell(pos, 5)));
-        byte[] bytes = LodModelCodec.encode(model);
-        LodModel decoded = LodModelCodec.decode(bytes, helper.getLevel().holderLookup(Registries.BLOCK));
-        helper.assertValueEqual(decoded.palette(), model.palette(), "blocks");
-        helper.assertTrue(Arrays.equals(decoded.cells(), model.cells()), "The cells changed");
+        LodModel body = LodModelBuilder.build(stoneCube(5, pos -> isShell(pos, 5)));
+        LodModel part = LodModelBuilder.build(stoneCube(3, pos -> true));
+        byte[] bytes = LodModelCodec.encode(new LodAssembly(body, List.of(part)));
+        LodAssembly decoded = LodModelCodec.decode(bytes, helper.getLevel().holderLookup(Registries.BLOCK));
+        helper.assertValueEqual(decoded.body().palette(), body.palette(), "blocks");
+        helper.assertTrue(Arrays.equals(decoded.body().cells(), body.cells()), "The cells changed");
+        helper.assertValueEqual(decoded.parts().size(), 1, "parts");
+        helper.assertTrue(Arrays.equals(decoded.parts().getFirst().cells(), part.cells()), "The part changed");
         helper.assertTrue(Arrays.equals(LodModelCodec.encode(decoded), bytes), "The same model gave other bytes");
         helper.succeed();
     }

@@ -19,13 +19,13 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Turns a {@link LodModel} into compressed bytes and back. Safe to use on any thread.
+ * Turns a {@link LodAssembly} into compressed bytes and back. Safe to use on any thread.
  *
  * <p>Blocks are stored by name, so the bytes stay valid when mods are added or removed. Equal models give equal
  * bytes.
  */
 public final class LodModelCodec {
-    /** Models of more bytes than this are not sent. Use {@link LodModel#coarser} for those. */
+    /** Models of more bytes than this are not sent. Use {@link LodAssembly#coarser} for those. */
     public static final int MAX_BYTES = 256 * 1024;
 
     /** Far more than a real model needs. Protects against damaged data that unpacks to something huge. */
@@ -33,7 +33,22 @@ public final class LodModelCodec {
 
     private LodModelCodec() {}
 
-    public static byte[] encode(LodModel model) {
+    public static byte[] encode(LodAssembly assembly) {
+        CompoundTag tag = toTag(assembly.body());
+        ListTag parts = new ListTag();
+        assembly.parts().forEach(part -> parts.add(toTag(part)));
+        tag.put("parts", parts);
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try {
+            NbtIo.writeCompressed(tag, bytes);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static CompoundTag toTag(LodModel model) {
         ListTag palette = new ListTag();
         model.palette().forEach(state -> palette.add(NbtUtils.writeBlockState(state)));
         ByteBuffer cells = ByteBuffer.allocate(model.cells().length * Short.BYTES);
@@ -45,20 +60,21 @@ public final class LodModelCodec {
         tag.putIntArray("size", new int[] {model.sizeX(), model.sizeY(), model.sizeZ()});
         tag.put("palette", palette);
         tag.putByteArray("cells", cells.array());
-
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try {
-            NbtIo.writeCompressed(tag, bytes);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return bytes.toByteArray();
+        return tag;
     }
 
     /** @throws IOException if the bytes are not a valid model */
-    public static LodModel decode(byte[] bytes, HolderGetter<Block> blocks) throws IOException {
+    public static LodAssembly decode(byte[] bytes, HolderGetter<Block> blocks) throws IOException {
         CompoundTag tag = NbtIo.readCompressed(
                 new ByteArrayInputStream(bytes), NbtAccounter.create(MAX_UNPACKED_BYTES));
+        List<LodModel> parts = new ArrayList<>();
+        for (Tag part : tag.getList("parts", Tag.TAG_COMPOUND)) {
+            parts.add(fromTag((CompoundTag) part, blocks));
+        }
+        return new LodAssembly(fromTag(tag, blocks), List.copyOf(parts));
+    }
+
+    private static LodModel fromTag(CompoundTag tag, HolderGetter<Block> blocks) throws IOException {
         List<BlockState> palette = new ArrayList<>();
         for (Tag state : tag.getList("palette", Tag.TAG_COMPOUND)) {
             palette.add(NbtUtils.readBlockState(blocks, (CompoundTag) state));

@@ -2,9 +2,12 @@ package io.github.casjur.distantships.gametest;
 
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.network.LodModelPayload;
+import io.github.casjur.distantships.network.LodPartMotion;
+import io.github.casjur.distantships.network.LodPartsPayload;
 import io.github.casjur.distantships.network.LodPose;
 import io.github.casjur.distantships.network.LodPosesPayload;
 import io.github.casjur.distantships.network.LodRemovePayload;
@@ -26,6 +29,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3f;
 
 @GameTestHolder(DistantShips.MODID)
 @PrefixGameTestTemplate(false)
@@ -71,6 +75,42 @@ public class PlayerViewTests {
                     SubLevelContainer.getContainer(helper.getLevel())
                             .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
                 })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void changedSpeedOfPropellerIsSent(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        Vector3dc center = subLevel.logicalPose().rotationPoint();
+        TestPropeller propeller = new TestPropeller(center);
+        propeller.turnPerTick = 0.1;
+        ((ServerLevelPlot) subLevel.getPlot()).addContraption(propeller);
+
+        UUID id = subLevel.getUniqueId();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
+                .thenExecute(() -> {
+                    List<LodPartMotion> motions = update(view, store, player).stream()
+                            .filter(payload -> payload instanceof LodModelPayload model
+                                    && model.subLevelId().equals(id))
+                            .flatMap(payload -> ((LodModelPayload) payload).motions().stream())
+                            .toList();
+                    helper.assertValueEqual(motions.size(), 1, "parts");
+                    // 0.1 radians per tick is 2 per second.
+                    helper.assertTrue(motions.getFirst().spin().equals(new Vector3f(2, 0, 0), 0.001f),
+                            "The spin is " + motions.getFirst().spin());
+                    propeller.turnPerTick = 0.2;
+                })
+                .thenWaitUntil(() -> helper.assertTrue(
+                        update(view, store, player).stream().anyMatch(payload ->
+                                payload instanceof LodPartsPayload parts
+                                        && parts.motions().getFirst().spin().equals(new Vector3f(4, 0, 0), 0.001f)),
+                        "The new speed was not sent"))
+                .thenExecute(() -> SubLevelContainer.getContainer(helper.getLevel())
+                        .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED))
                 .thenSucceed();
     }
 

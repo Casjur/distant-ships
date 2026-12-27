@@ -160,12 +160,12 @@ final class StillModels {
             if (!model.isCombinable()) {
                 return null;
             }
-            DistantModel.Level level = model.chooseLevel(pixelsPerBlock);
+            LodPiece.Level level = model.body().chooseLevel(pixelsPerBlock);
             Vector3d position = model.motion().center(nowMillis).sub(origin);
             Quaternionf rotation = model.motion().rotation(nowMillis);
             Matrix4f transform = new Matrix4f()
                     .translate((float) position.x, (float) position.y, (float) position.z)
-                    .mul(model.cellsToCenter(level, rotation));
+                    .mul(model.body().cellsToPivot(level, rotation));
             return new Part(model, model.version(), level.quads(), transform, rotation);
         }
 
