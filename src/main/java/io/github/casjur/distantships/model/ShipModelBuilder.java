@@ -1,0 +1,164 @@
+package io.github.casjur.distantships.model;
+
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.MapColor;
+
+/** Turns the blocks of a ship into a {@link ShipModel}. Safe to use on any thread. */
+public final class ShipModelBuilder {
+    /** Ships that are longer than this many blocks get larger cells. */
+    private static final int MAX_CELLS_PER_SIDE = 64;
+
+    private static final Direction[] DIRECTIONS = Direction.values();
+
+    private final ShipSnapshot ship;
+    private final int cellSize;
+    private final int sizeX;
+    private final int sizeY;
+    private final int sizeZ;
+    private final short[] cells;
+    private final List<BlockState> palette = new ArrayList<>();
+    private final Object2IntMap<BlockState> paletteIndices = new Object2IntOpenHashMap<>();
+
+    private ShipModelBuilder(ShipSnapshot ship) {
+        this.ship = ship;
+        int blocksX = ship.max().getX() - ship.min().getX() + 1;
+        int blocksY = ship.max().getY() - ship.min().getY() + 1;
+        int blocksZ = ship.max().getZ() - ship.min().getZ() + 1;
+        cellSize = cellSize(Math.max(blocksX, Math.max(blocksY, blocksZ)));
+        sizeX = Math.ceilDiv(blocksX, cellSize);
+        sizeY = Math.ceilDiv(blocksY, cellSize);
+        sizeZ = Math.ceilDiv(blocksZ, cellSize);
+        cells = new short[sizeX * sizeY * sizeZ];
+    }
+
+    public static ShipModel build(ShipSnapshot ship) {
+        ShipModelBuilder builder = new ShipModelBuilder(ship);
+        builder.fillCells();
+        builder.fillHiddenCells();
+        return new ShipModel(ship.min(), builder.cellSize, builder.sizeX, builder.sizeY, builder.sizeZ,
+                List.copyOf(builder.palette), builder.cells);
+    }
+
+    private static int cellSize(int longestSide) {
+        int size = 1;
+        while (longestSide > MAX_CELLS_PER_SIDE * size) {
+            size *= 2;
+        }
+        return size;
+    }
+
+    private void fillCells() {
+        Object2IntMap<BlockState> counts = new Object2IntOpenHashMap<>();
+        for (int y = 0; y < sizeY; y++) {
+            for (int z = 0; z < sizeZ; z++) {
+                for (int x = 0; x < sizeX; x++) {
+                    counts.clear();
+                    countBlocks(x, y, z, counts);
+                    if (!counts.isEmpty()) {
+                        cells[ShipModel.index(x, y, z, sizeX, sizeZ)] = paletteEntry(mostCommon(counts));
+                    }
+                }
+            }
+        }
+    }
+
+    private void countBlocks(int cellX, int cellY, int cellZ, Object2IntMap<BlockState> counts) {
+        BlockPos start = ship.min().offset(cellX * cellSize, cellY * cellSize, cellZ * cellSize);
+        for (int y = 0; y < cellSize; y++) {
+            for (int z = 0; z < cellSize; z++) {
+                for (int x = 0; x < cellSize; x++) {
+                    BlockState state = ship.getBlockState(start.getX() + x, start.getY() + y, start.getZ() + z);
+                    if (isVisible(state)) {
+                        counts.mergeInt(state, 1, Integer::sum);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Blocks that do not show up on maps, such as glass and levers, are not worth showing from far away either. */
+    private static boolean isVisible(BlockState state) {
+        return state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) != MapColor.NONE;
+    }
+
+    private static BlockState mostCommon(Object2IntMap<BlockState> counts) {
+        BlockState best = null;
+        int bestCount = 0;
+        for (Object2IntMap.Entry<BlockState> entry : counts.object2IntEntrySet()) {
+            if (entry.getIntValue() > bestCount) {
+                best = entry.getKey();
+                bestCount = entry.getIntValue();
+            }
+        }
+        return best;
+    }
+
+    private short paletteEntry(BlockState state) {
+        int entry = paletteIndices.getInt(state);
+        if (entry == ShipModel.EMPTY) {
+            palette.add(state);
+            entry = palette.size();
+            paletteIndices.put(state, entry);
+        }
+        return (short) entry;
+    }
+
+    /** Fills every empty cell that the air around the ship cannot reach. */
+    private void fillHiddenCells() {
+        if (palette.isEmpty()) {
+            return;
+        }
+
+        // The search runs on a grid with one extra cell on every side, so it can go around the ship.
+        int width = sizeX + 2;
+        int height = sizeY + 2;
+        int depth = sizeZ + 2;
+        BitSet reached = new BitSet(width * height * depth);
+        IntArrayFIFOQueue queue = new IntArrayFIFOQueue();
+        reached.set(0);
+        queue.enqueue(0);
+        while (!queue.isEmpty()) {
+            int current = queue.dequeueInt();
+            int x = current % width;
+            int z = current / width % depth;
+            int y = current / width / depth;
+            for (Direction direction : DIRECTIONS) {
+                int nextX = x + direction.getStepX();
+                int nextY = y + direction.getStepY();
+                int nextZ = z + direction.getStepZ();
+                if (nextX < 0 || nextY < 0 || nextZ < 0 || nextX >= width || nextY >= height || nextZ >= depth) {
+                    continue;
+                }
+                int next = ShipModel.index(nextX, nextY, nextZ, width, depth);
+                if (!reached.get(next) && isEmpty(nextX - 1, nextY - 1, nextZ - 1)) {
+                    reached.set(next);
+                    queue.enqueue(next);
+                }
+            }
+        }
+
+        for (int y = 0; y < sizeY; y++) {
+            for (int z = 0; z < sizeZ; z++) {
+                for (int x = 0; x < sizeX; x++) {
+                    if (isEmpty(x, y, z) && !reached.get(ShipModel.index(x + 1, y + 1, z + 1, width, depth))) {
+                        cells[ShipModel.index(x, y, z, sizeX, sizeZ)] = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isEmpty(int x, int y, int z) {
+        return x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ
+                || cells[ShipModel.index(x, y, z, sizeX, sizeZ)] == ShipModel.EMPTY;
+    }
+}
