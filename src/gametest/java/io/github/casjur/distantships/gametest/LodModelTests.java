@@ -1,8 +1,6 @@
 package io.github.casjur.distantships.gametest;
 
-import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
@@ -10,12 +8,16 @@ import io.github.casjur.distantships.model.BlockSnapshot;
 import io.github.casjur.distantships.model.LodMesher;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelBuilder;
+import io.github.casjur.distantships.model.LodModelCodec;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Block;
@@ -62,19 +64,24 @@ public class LodModelTests {
 
     @GameTest(template = "empty")
     public static void realSubLevelCanBeRead(GameTestHelper helper) {
-        BlockPos start = helper.absolutePos(new BlockPos(0, 2, 0));
-        BlockPos end = start.offset(2, 0, 1);
-        List<BlockPos> blocks = BlockPos.betweenClosedStream(start, end).map(BlockPos::immutable).toList();
-        blocks.forEach(pos -> helper.getLevel().setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState()));
-
-        ServerSubLevel subLevel = SubLevelAssemblyHelper.assembleBlocks(helper.getLevel(), start, blocks,
-                new BoundingBox3i(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ()));
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         LodModel model = LodModelBuilder.build(BlockSnapshot.of(subLevel));
         SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
 
         helper.assertValueEqual(model.sizeX() * model.sizeY() * model.sizeZ(), 6, "cells");
         helper.assertValueEqual(model.palette(), List.of(Blocks.STONE.defaultBlockState()), "blocks");
         helper.assertValueEqual(LodMesher.mesh(model).size(), 6, "quads");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void modelSurvivesEncoding(GameTestHelper helper) throws IOException {
+        LodModel model = LodModelBuilder.build(stoneCube(5, pos -> isShell(pos, 5)));
+        byte[] bytes = LodModelCodec.encode(model);
+        LodModel decoded = LodModelCodec.decode(bytes, helper.getLevel().holderLookup(Registries.BLOCK));
+        helper.assertValueEqual(decoded.palette(), model.palette(), "blocks");
+        helper.assertTrue(Arrays.equals(decoded.cells(), model.cells()), "The cells changed");
+        helper.assertTrue(Arrays.equals(LodModelCodec.encode(decoded), bytes), "The same model gave other bytes");
         helper.succeed();
     }
 
