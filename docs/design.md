@@ -240,6 +240,23 @@ Known limits: contraptions that are not on a sub-level, such as windmills on the
 that are a single block are missing, because a block entity draws them. A part that starts or stops being a contraption
 shows up after a minute, like other changes to blocks.
 
+## Blocks that look wrong
+
+All 2,246 blocks of the mods in the pack that add blocks were tried with the code that draws models, in every state. None
+of them crash it. These look wrong, the most noticeable ones first:
+
+| Problem | Blocks |
+|---|---|
+| Missing from far away, because they have no colour on maps | Levitite, cannon barrels, Create's copycats, redstone lamps |
+| Always look like bare metal, because the material is in the block entity | Create's copycats |
+| Invisible nearby and purple from far away, for the same reason | All blocks of Copycats+ |
+| Invisible nearby, because a block entity draws them | Shafts, cogwheels, chests, beds, shulker boxes |
+| Invisible at any distance | Signs, banners, heads, decorated pots, water and lava |
+| Only the part that does not move is visible | Single-block propellers, water wheels, mechanical arms, doors |
+| As thick as a whole block from far away | Bars, fences, trapdoors, doors, panes, carpets, shafts |
+
+Glass, torches, levers and other small things are left out from far away on purpose.
+
 ## Milestones
 
 1. Done: draw a simplified model of a real sub-level in singleplayer, following its position and rotation.
@@ -248,7 +265,7 @@ shows up after a minute, like other changes to blocks.
 4. Done: moving parts, both contraptions and connected sub-levels. Springs and ropes are not shown.
 5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
 6. Done: large numbers of sub-levels, up to tens of thousands.
-7. Go through the modded blocks of the pack, to find ones that look wrong or are missing on models.
+7. Fix the [blocks that look wrong](#blocks-that-look-wrong).
 
 ## Open questions
 
