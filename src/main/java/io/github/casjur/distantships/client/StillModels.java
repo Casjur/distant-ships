@@ -173,7 +173,7 @@ final class StillModels {
             isBuilding = true;
             CompletableFuture
                     .supplyAsync(() -> Optional.ofNullable(LodMesh.Data.of(builder -> newParts.forEach(part ->
-                            LodMesh.addQuads(builder, part.quads, part.transform, part.rotation)))),
+                            LodMesh.addQuads(builder, part.quads, part.transform, part.rotation, false)))),
                             Util.backgroundExecutor())
                     .whenCompleteAsync((data, error) -> {
                         isBuilding = false;

@@ -151,9 +151,10 @@ final class DistantModel implements AutoCloseable {
      *
      * @param maxDistance    models further away than this are drawn closer and smaller
      * @param isBodyCombined whether the body is already drawn as part of a larger mesh
+     * @param batch          for small pieces
      */
     void prepare(Vec3 camera, Matrix4f modelView, double pixelsPerBlockAtOneBlock, Frustum frustum,
-            double maxDistance, long nowMillis, boolean isBodyCombined, List<LodDraw> draws) {
+            double maxDistance, long nowMillis, boolean isBodyCombined, List<LodDraw> draws, LodBatch batch) {
         if (body == null || isBodyCombined && parts.isEmpty()) {
             return;
         }
@@ -166,7 +167,7 @@ final class DistantModel implements AutoCloseable {
         Quaternionf rotation = motion.rotation(nowMillis);
 
         if (!isBodyCombined && isVisible(center, body, shrink, camera, frustum)) {
-            draws.add(body.draw(pivotToView(modelView, center, shrink), rotation, pixelsPerBlock));
+            body.draw(modelView, pivotToCamera(center, shrink), rotation, pixelsPerBlock, draws, batch);
         }
         for (DistantPart part : parts) {
             if (part.piece().isEmpty() || part.piece().radius() * 2 * pixelsPerBlock < MIN_PART_PIXELS) {
@@ -176,7 +177,8 @@ final class DistantModel implements AutoCloseable {
             Vector3d position = rotation.transform(fromBody).mul(shrink).add(center);
             if (isVisible(position, part.piece(), shrink, camera, frustum)) {
                 Quaternionf partRotation = rotation.mul(part.rotation(nowMillis), new Quaternionf());
-                draws.add(part.piece().draw(pivotToView(modelView, position, shrink), partRotation, pixelsPerBlock));
+                part.piece().draw(
+                        modelView, pivotToCamera(position, shrink), partRotation, pixelsPerBlock, draws, batch);
             }
         }
     }
@@ -188,8 +190,8 @@ final class DistantModel implements AutoCloseable {
         return frustum.isVisible(AABB.ofSize(camera.add(position.x, position.y, position.z), size, size, size));
     }
 
-    private static Matrix4f pivotToView(Matrix4f modelView, Vector3d position, double shrink) {
-        return new Matrix4f(modelView)
+    private static Matrix4f pivotToCamera(Vector3d position, double shrink) {
+        return new Matrix4f()
                 .translate((float) position.x, (float) position.y, (float) position.z)
                 .scale((float) shrink);
     }

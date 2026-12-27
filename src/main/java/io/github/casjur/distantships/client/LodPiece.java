@@ -66,17 +66,24 @@ final class LodPiece implements AutoCloseable {
     }
 
     /**
-     * @param pivotToView from the point that the piece turns around to the view of the camera, without the rotation
-     * @param rotation    from the piece to the level
+     * Adds the piece to the draws of this frame, or to the batch if it is small.
+     *
+     * @param pivotToCamera from the point that the piece turns around to the level, measured from the camera, without
+     *                      the rotation
+     * @param rotation      from the piece to the level
      */
-    LodDraw draw(Matrix4f pivotToView, Quaternionf rotation, double pixelsPerBlock) {
-        if (texturedMesh != null && pixelsPerBlock >= MIN_TEXTURED_PIXELS) {
-            Matrix4f transform = pivotToView.mul(cellsToPivot(levels.getFirst(), rotation), new Matrix4f());
-            return new LodDraw(texturedMesh, LodMesh.Kind.TEXTURED, transform, rotation);
+    void draw(Matrix4f modelView, Matrix4f pivotToCamera, Quaternionf rotation, double pixelsPerBlock,
+            List<LodDraw> draws, LodBatch batch) {
+        boolean isTextured = texturedMesh != null && pixelsPerBlock >= MIN_TEXTURED_PIXELS;
+        Level level = isTextured ? levels.getFirst() : chooseLevel(pixelsPerBlock);
+        Matrix4f transform = pivotToCamera.mul(cellsToPivot(level, rotation), new Matrix4f());
+        if (isTextured) {
+            draws.add(new LodDraw(texturedMesh, LodMesh.Kind.TEXTURED, transform.mulLocal(modelView), rotation));
+        } else if (level.quads.size() <= LodBatch.MAX_QUADS) {
+            batch.add(level.quads, transform, rotation);
+        } else {
+            draws.add(new LodDraw(level.mesh(), LodMesh.Kind.PLAIN, transform.mulLocal(modelView), rotation));
         }
-        Level level = chooseLevel(pixelsPerBlock);
-        Matrix4f transform = pivotToView.mul(cellsToPivot(level, rotation), new Matrix4f());
-        return new LodDraw(level.mesh(), LodMesh.Kind.PLAIN, transform, rotation);
     }
 
     /** Chooses the least detailed level that still looks good: one whose cells are one or two pixels wide. */

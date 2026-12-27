@@ -48,6 +48,7 @@ final class DistantModels {
     private static final Int2ObjectMap<DistantModel> MODELS = new Int2ObjectOpenHashMap<>();
 
     private static final StillModels STILL_MODELS = new StillModels();
+    private static final LodBatch BATCH = new LodBatch();
 
     private static final boolean HAS_VOXY = ModList.get().isLoaded("voxy");
 
@@ -192,9 +193,10 @@ final class DistantModels {
         for (DistantModel model : MODELS.values()) {
             if (!hidden.contains(model)) {
                 model.prepare(camera, event.getModelViewMatrix(), pixelsPerBlockAtOneBlock, event.getFrustum(),
-                        maxDistance, now, combined.contains(model), draws);
+                        maxDistance, now, combined.contains(model), draws, BATCH);
             }
         }
+        BATCH.finish(event.getModelViewMatrix(), draws);
         LodMesh.drawAll(draws, event.getProjectionMatrix());
     }
 

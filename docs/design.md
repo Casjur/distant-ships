@@ -183,7 +183,17 @@ each region of 512 x 512 blocks:
 | No shaders | 53 frames per second | 593 |
 | Complementary Unbound | 17 frames per second | 306 |
 
-Many models that move at the same time are still drawn separately.
+Everything that moves and has at most 64 rectangles, such as small propellers and segments of dragons, goes into one mesh
+that is made again in every frame. Extra time per frame for 1,000 of them in view:
+
+| | Separate | Together |
+|---|---|---|
+| Turning propellers of 3 x 3 | 5.7 ms | 1.6 ms |
+| The same with Complementary Unbound | 19 ms | 3 ms |
+| Small moving models | 5.5 ms | 0.4 ms |
+| The same with Complementary Unbound | 19 ms | 0.4 ms |
+
+Models with textures and larger ones that move are still drawn separately.
 
 ## Moving parts
 
@@ -212,8 +222,7 @@ Measured on an airship with two propellers of 69 blocks: they add 140 bytes to t
 
 Known limits: contraptions that are not on a sub-level, such as windmills on the ground, are not shown. Small propellers
 that are a single block are missing, because a block entity draws them. A part that starts or stops being a contraption
-shows up after a minute, like other changes to blocks. Parts are
-never combined into a larger mesh, so many visible ones may be slow to draw. That still has to be measured.
+shows up after a minute, like other changes to blocks.
 
 ## Milestones
 
@@ -223,6 +232,7 @@ never combined into a larger mesh, so many visible ones may be slow to draw. Tha
 4. Moving parts: contraptions are done, connected sub-levels are not.
 5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
 6. Done: large numbers of sub-levels, up to tens of thousands.
+7. Go through the modded blocks of the pack, to find ones that look wrong or are missing on models.
 
 ## Open questions
 

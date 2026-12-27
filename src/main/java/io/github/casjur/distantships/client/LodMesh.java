@@ -54,15 +54,26 @@ final class LodMesh implements AutoCloseable {
 
     private static final float NO_FOG = 1.0e9f;
 
-    private final PartialVertexBuffer buffer = new PartialVertexBuffer();
+    private final PartialVertexBuffer buffer;
 
     /** Makes a mesh on the graphics card, and frees the data. */
     LodMesh(Data data) {
+        this(VertexBuffer.Usage.STATIC);
         try (data) {
-            buffer.bind();
-            buffer.upload(data.mesh);
-            VertexBuffer.unbind();
+            upload(data.mesh);
         }
+    }
+
+    /** Makes an empty mesh. */
+    LodMesh(VertexBuffer.Usage usage) {
+        buffer = new PartialVertexBuffer(usage);
+    }
+
+    /** Replaces the contents, and closes them. */
+    void upload(MeshData contents) {
+        buffer.bind();
+        buffer.upload(contents);
+        VertexBuffer.unbind();
     }
 
     /** The contents of a mesh, which can be made on any thread. Must be closed. */
@@ -91,7 +102,7 @@ final class LodMesh implements AutoCloseable {
 
         @Nullable
         static Data of(List<LodQuad> quads) {
-            return of(builder -> addQuads(builder, quads, new Matrix4f(), new Quaternionf()));
+            return of(builder -> addQuads(builder, quads, new Matrix4f(), new Quaternionf(), false));
         }
 
         @Override
@@ -103,45 +114,57 @@ final class LodMesh implements AutoCloseable {
     }
 
     /**
-     * @param transform from the cells of the model to the coordinates of the mesh
-     * @param rotation  the rotation in that transform
+     * @param transform      from the cells of the model to the coordinates of the mesh
+     * @param rotation       the rotation in that transform
+     * @param isCameraAtZero whether the camera is at 0, 0, 0 of the mesh, so what faces away from it can be left out
      */
-    static void addQuads(BufferBuilder builder, List<LodQuad> quads, Matrix4f transform, Quaternionfc rotation) {
+    static void addQuads(BufferBuilder builder, List<LodQuad> quads, Matrix4f transform, Quaternionfc rotation,
+            boolean isCameraAtZero) {
         Vector3f[] normals = new Vector3f[Direction.values().length];
         for (Direction face : Direction.values()) {
             normals[face.ordinal()] = rotation.transform(face.step());
         }
+        Vector3f corner = new Vector3f();
         for (LodQuad quad : quads) {
-            addQuad(builder, quad, transform, normals[quad.face().ordinal()]);
+            Vector3f normal = normals[quad.face().ordinal()];
+            if (!isCameraAtZero || normal.dot(corner(quad, 0, 0, transform, corner)) < 0) {
+                addQuad(builder, quad, transform, normal, corner);
+            }
         }
     }
 
-    private static void addQuad(BufferBuilder builder, LodQuad quad, Matrix4f transform, Vector3f normal) {
+    private static void addQuad(
+            BufferBuilder builder, LodQuad quad, Matrix4f transform, Vector3f normal, Vector3f corner) {
         // Corners must be counter-clockwise when seen from outside, or the quad is invisible.
         boolean isPositive = quad.face().getAxisDirection() == Direction.AxisDirection.POSITIVE;
-        addCorner(builder, quad, 0, 0, transform, normal);
-        addCorner(builder, quad, isPositive ? 1 : 0, isPositive ? 0 : 1, transform, normal);
-        addCorner(builder, quad, 1, 1, transform, normal);
-        addCorner(builder, quad, isPositive ? 0 : 1, isPositive ? 1 : 0, transform, normal);
+        for (int i = 0; i < 4; i++) {
+            int first = i == 1 || i == 2 ? 1 : 0;
+            int second = i >= 2 ? 1 : 0;
+            int u = isPositive ? first : second;
+            int v = isPositive ? second : first;
+            corner(quad, u, v, transform, corner);
+            builder.addVertex(corner.x, corner.y, corner.z, FastColor.ARGB32.opaque(quad.color()), u, v,
+                    OverlayTexture.NO_OVERLAY, LightTexture.pack(quad.blockLight(), quad.skyLight()),
+                    normal.x, normal.y, normal.z);
+        }
     }
 
-    /** @param u 0 for the start of the width of the quad, 1 for the end */
-    private static void addCorner(
-            BufferBuilder builder, LodQuad quad, int u, int v, Matrix4f transform, Vector3f normal) {
+    /**
+     * Returns a corner of a quad in the coordinates of the mesh.
+     *
+     * @param u 0 for the start of the width of the quad, 1 for the end
+     */
+    private static Vector3f corner(LodQuad quad, int u, int v, Matrix4f transform, Vector3f result) {
         Direction face = quad.face();
         int outside = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         int width = u * quad.width();
         int height = v * quad.height();
         switch (face.getAxis()) {
-            case X -> builder.addVertex(transform, quad.x() + outside, quad.y() + width, quad.z() + height);
-            case Y -> builder.addVertex(transform, quad.x() + height, quad.y() + outside, quad.z() + width);
-            case Z -> builder.addVertex(transform, quad.x() + width, quad.y() + height, quad.z() + outside);
+            case X -> result.set(quad.x() + outside, quad.y() + width, quad.z() + height);
+            case Y -> result.set(quad.x() + height, quad.y() + outside, quad.z() + width);
+            case Z -> result.set(quad.x() + width, quad.y() + height, quad.z() + outside);
         }
-        builder.setColor(FastColor.ARGB32.opaque(quad.color()))
-                .setUv(u, v)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(LightTexture.pack(quad.blockLight(), quad.skyLight()))
-                .setNormal(normal.x, normal.y, normal.z);
+        return transform.transformPosition(result);
     }
 
     static void drawAll(List<LodDraw> draws, Matrix4f projection) {
@@ -220,8 +243,8 @@ final class LodMesh implements AutoCloseable {
         @Nullable
         private Ranges ranges;
 
-        private PartialVertexBuffer() {
-            super(Usage.STATIC);
+        private PartialVertexBuffer(Usage usage) {
+            super(usage);
         }
 
         @Override
