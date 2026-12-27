@@ -103,7 +103,10 @@ forget. The channel is optional, so players without the mod can still join.
 
 - Each player gets an update twice per second, and these are spread over the ticks.
 - Most sub-levels are not loaded and cannot move, so an update normally only looks at the loaded ones. A full scan is
-  done every 5 seconds, after the player moved 100 blocks, and after a sub-level is deleted.
+  done after the player moved 100 blocks, and every 30 seconds for what changed just before it was unloaded.
+- A full scan uses a grid with cells of 512 x 512 blocks. Each cell only has sub-levels of about the same size, so it can
+  be skipped if they are all too small to see from there. A grid by position alone would not help much, because players
+  can see about as far as the map is large.
 - Models are sent nearest first, up to a number of kilobytes per second. Changed models are sent again, but beyond
   1000 blocks at most every 5 minutes.
 - Small sub-levels are only sent to players who are close enough: up to 400 blocks away for each block of size, where
@@ -111,8 +114,7 @@ forget. The channel is optional, so players without the mod can still join.
 - A position takes about 20 bytes. Sub-levels beyond 1000 and 2000 blocks get a half and a quarter of the updates, and
   movement of less than about a pixel is not sent.
 
-An update takes 0.02 to 0.04 ms for a player on a server that knows 2,000 sub-levels, of which 300 are loaded and moving.
-With 35 players that is at most about 0.15 ms per tick.
+See [Large numbers](#large-numbers) for how long an update takes.
 
 Considered, but not worth it for now:
 
@@ -140,20 +142,21 @@ server, so this cannot be seen in singleplayer. Voxy has no API and its license 
 
 ## Large numbers
 
-AeroSMP may have far more sub-levels than the 2,000 used above. Sub-levels smaller than 4 blocks, such as debris, are
-ignored, unless they are connected to something larger. For the ones that are left, measured per number of known
-sub-levels:
+AeroSMP may have thousands of sub-levels. Those smaller than 4 blocks, such as debris, are ignored, unless they are
+connected to something larger. Measured with random positions on a map of 10,000 x 10,000 blocks, 8% loaded and a third
+of those moving all the time:
 
-| Known | Memory | Full scan for one player | Saving, on the server thread |
+| Known sub-levels | 2,000 | 10,000 | 100,000 |
 |---|---|---|---|
-| 10,000 | 10 MB | 0.8 ms | 46 ms |
-| 100,000 | 102 MB | 39 ms | 371 ms |
-| 1,000,000 | 1 GB | 342 ms | more than 4.5 s |
+| Update for one player, twice per second | 0.01 ms | 0.07 ms | 1.2 ms |
+| The same after moving 100 blocks | 0.2 ms | 0.6 ms | 19 ms |
+| Saving all loaded ones, on the server thread | 0.3 ms | 0.4 ms | 4 ms |
+| Saving all loaded ones, on another thread | 0.2 s | 0.3 s | 0.8 s |
+| Reading everything when the server starts | 0.06 s | 0.06 s | 0.2 s |
 
-So 10,000 is acceptable, but more is not. To do:
-
-- Keep unloaded sub-levels in a grid by position. They do not move, so unlike the quadtree above, it does not have to be
-  rebuilt all the time.
+Each known sub-level takes about 1 KB of memory. So 10,000 is no problem. With 100,000, players who fly around would cost
+too much. The time then goes to checking the tens of thousands of models that the player already has, so sending fewer
+models would help more than finding them faster.
 
 On the client, drawing each model separately is slow. Models that stand still are therefore combined into one mesh for
 each region of 512 x 512 blocks:
@@ -192,7 +195,7 @@ Exact angles do not matter from far away, so the client can keep a part spinning
 3. Done: networking, tested on a local dedicated server.
 4. Moving parts: contraptions and connected sub-levels.
 5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
-6. Large numbers of sub-levels.
+6. Done: large numbers of sub-levels, up to tens of thousands.
 
 ## Open questions
 

@@ -4,16 +4,15 @@ import io.github.casjur.distantships.network.LodModelPayload;
 import io.github.casjur.distantships.network.LodPose;
 import io.github.casjur.distantships.network.LodPosesPayload;
 import io.github.casjur.distantships.network.LodRemovePayload;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Set;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -22,8 +21,9 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Knows which models a player has, and sends what is missing or has changed.
  *
- * <p>Most sub-levels are not loaded, so they do not move. To keep updates cheap with many sub-levels and players, an
- * update normally only looks at the loaded ones. Once in a while, a full scan looks at all of them.
+ * <p>Most sub-levels are not loaded, so they do not move or change. To keep updates cheap with many sub-levels and
+ * players, an update normally only looks at the loaded ones. A full scan, which looks at the others as well, is only
+ * needed when the player has moved.
  */
 public final class PlayerView {
     /** Models disappear a bit further away than they appear, so they do not flicker at the edge. */
@@ -46,19 +46,25 @@ public final class PlayerView {
     private static final double HALF_RATE_DISTANCE = 1000;
     private static final double QUARTER_RATE_DISTANCE = 2000;
 
-    /** A full scan is done after this many updates, or sooner if the player has moved this many blocks. */
-    private static final int UPDATES_BETWEEN_SCANS = 10;
+    /** How often to look for loaded sub-levels that came into range, went out of range or have a new model. */
+    private static final int UPDATES_BETWEEN_CHECKS = 10;
+
+    /**
+     * A full scan is done when the player has moved this many blocks. The one after this many updates is for
+     * sub-levels that changed just before they were unloaded.
+     */
+    private static final int UPDATES_BETWEEN_SCANS = 60;
     private static final double MOVEMENT_BETWEEN_SCANS = 100;
 
-    private final Map<UUID, Sent> sent = new HashMap<>();
+    private final Map<KnownSubLevel, Sent> sent = new HashMap<>();
     /** The models that still have to be sent, nearest first. */
-    private final Deque<KnownSubLevel> missing = new ArrayDeque<>();
+    private final Set<KnownSubLevel> missing = new LinkedHashSet<>();
     private int updates;
 
     @Nullable
     private Vec3 lastScanPosition;
     private int lastScanUpdate;
-    private int lastScanRemovals;
+    private int lastRemovals;
 
     /**
      * Sends everything that is due.
@@ -69,57 +75,77 @@ public final class PlayerView {
     public void update(SubLevelStore store, Vec3 player, double maxDistance, int maxModelBytes,
             Consumer<CustomPacketPayload> out) {
         updates++;
-        if (isScanDue(store, player)) {
+        if (isScanDue(player)) {
             lastScanPosition = player;
             lastScanUpdate = updates;
-            lastScanRemovals = store.removals();
-            removeOld(store, player, maxDistance, out);
-            findMissing(store, player, maxDistance);
-            sendPoses(store.all(), player, true, out);
+            lastRemovals = store.removals();
+            removeOld(sent.keySet(), store, player, maxDistance, out);
+            missing.clear();
+            List<KnownSubLevel> near = new ArrayList<>();
+            store.grid().forEachNear(player, size -> range(size, maxDistance), near::add);
+            findMissing(near, store, player, maxDistance);
+            sendPoses(sent.keySet(), player, true, out);
         } else {
-            sendPoses(store.loaded(), player, false, out);
+            if (lastRemovals != store.removals()) {
+                lastRemovals = store.removals();
+                removeOld(sent.keySet(), store, player, maxDistance, out);
+            }
+            boolean isCheckDue = updates % UPDATES_BETWEEN_CHECKS == 0;
+            if (isCheckDue) {
+                removeOld(store.loaded(), store, player, maxDistance, out);
+                findMissing(store.loaded(), store, player, maxDistance);
+            }
+            sendPoses(store.loaded(), player, isCheckDue, out);
         }
-        sendModels(maxModelBytes, out);
+        sendModels(store, maxModelBytes, out);
     }
 
-    private boolean isScanDue(SubLevelStore store, Vec3 player) {
+    private boolean isScanDue(Vec3 player) {
         return lastScanPosition == null
                 || updates - lastScanUpdate >= UPDATES_BETWEEN_SCANS
-                || !lastScanPosition.closerThan(player, MOVEMENT_BETWEEN_SCANS)
-                || lastScanRemovals != store.removals();
+                || !lastScanPosition.closerThan(player, MOVEMENT_BETWEEN_SCANS);
     }
 
-    private void removeOld(SubLevelStore store, Vec3 player, double maxDistance, Consumer<CustomPacketPayload> out) {
-        List<Integer> removed = new ArrayList<>();
-        for (Iterator<Map.Entry<UUID, Sent>> iterator = sent.entrySet().iterator(); iterator.hasNext(); ) {
-            Map.Entry<UUID, Sent> entry = iterator.next();
-            KnownSubLevel subLevel = store.find(entry.getKey());
-            if (subLevel == null 
-                    || distance(subLevel, player) > range(subLevel, maxDistance) * REMOVE_DISTANCE_FACTOR) {
-                removed.add(entry.getValue().networkId);
-                iterator.remove();
+    /** Removes the models of sub-levels that are forgotten or too far away. */
+    private void removeOld(Collection<KnownSubLevel> subLevels, SubLevelStore store, Vec3 player, double maxDistance,
+            Consumer<CustomPacketPayload> out) {
+        List<KnownSubLevel> old = new ArrayList<>();
+        for (KnownSubLevel subLevel : subLevels) {
+            double maxSentDistance = range(subLevel.groupSize(), maxDistance) * REMOVE_DISTANCE_FACTOR;
+            if (sent.containsKey(subLevel)
+                    && (distance(subLevel, player) > maxSentDistance || !store.isKnown(subLevel))) {
+                old.add(subLevel);
             }
         }
-        if (!removed.isEmpty()) {
-            out.accept(new LodRemovePayload(removed));
+        if (!old.isEmpty()) {
+            old.forEach(sent::remove);
+            out.accept(new LodRemovePayload(
+                    old.stream().map(subLevel -> subLevel.networkPose().networkId()).toList()));
         }
     }
 
-    private void findMissing(SubLevelStore store, Vec3 player, double maxDistance) {
-        List<KnownSubLevel> found = new ArrayList<>();
-        for (KnownSubLevel subLevel : store.all()) {
-            if (subLevel.model() == null) {
+    /** Adds the sub-levels of which a model has to be sent to {@link #missing}. */
+    private void findMissing(
+            Collection<KnownSubLevel> subLevels, SubLevelStore store, Vec3 player, double maxDistance) {
+        boolean isChanged = false;
+        for (KnownSubLevel subLevel : subLevels) {
+            if (subLevel.model() == null || !store.isKnown(subLevel)) {
                 continue;
             }
-            Sent last = sent.get(subLevel.id());
+            Sent last = sent.get(subLevel);
             double distance = distance(subLevel, player);
-            if (last == null ? distance <= range(subLevel, maxDistance) : isNewModelDue(subLevel, last, distance)) {
-                found.add(subLevel);
+            if (last == null
+                    ? distance <= range(subLevel.groupSize(), maxDistance)
+                    : isNewModelDue(subLevel, last, distance)) {
+                isChanged |= missing.add(subLevel);
             }
         }
-        found.sort(Comparator.comparingDouble(subLevel -> distance(subLevel, player)));
-        missing.clear();
-        missing.addAll(found);
+        if (isChanged) {
+            List<KnownSubLevel> sorted = new ArrayList<>(missing);
+            sorted.sort(Comparator.comparingDouble(subLevel -> distance(subLevel, player)));
+            missing.clear();
+            missing.addAll(sorted);
+        }
     }
 
     private boolean isNewModelDue(KnownSubLevel subLevel, Sent last, double distance) {
@@ -127,8 +153,8 @@ public final class PlayerView {
                 && (distance < SLOW_MODEL_DISTANCE || updates - last.modelUpdate >= UPDATES_BETWEEN_SLOW_MODELS);
     }
 
-    private static double range(KnownSubLevel subLevel, double maxDistance) {
-        return Math.min(maxDistance, subLevel.groupSize() * DISTANCE_PER_BLOCK);
+    private static double range(double groupSize, double maxDistance) {
+        return Math.min(maxDistance, groupSize * DISTANCE_PER_BLOCK);
     }
 
     /** @param all whether to include far away ones that would otherwise have to wait for a later update */
@@ -136,7 +162,7 @@ public final class PlayerView {
             Collection<KnownSubLevel> subLevels, Vec3 player, boolean all, Consumer<CustomPacketPayload> out) {
         List<LodPose> poses = new ArrayList<>();
         for (KnownSubLevel subLevel : subLevels) {
-            Sent last = sent.get(subLevel.id());
+            Sent last = sent.get(subLevel);
             if (last == null || last.pose == subLevel.networkPose()) {
                 continue;
             }
@@ -151,18 +177,22 @@ public final class PlayerView {
         }
     }
 
-    private void sendModels(int maxBytes, Consumer<CustomPacketPayload> out) {
+    private void sendModels(SubLevelStore store, int maxBytes, Consumer<CustomPacketPayload> out) {
         int bytes = 0;
-        while (!missing.isEmpty()) {
-            KnownSubLevel subLevel = missing.peek();
+        for (Iterator<KnownSubLevel> iterator = missing.iterator(); iterator.hasNext(); ) {
+            KnownSubLevel subLevel = iterator.next();
+            if (!store.isKnown(subLevel)) {
+                iterator.remove();
+                continue;
+            }
             int size = subLevel.model().length;
             if (bytes > 0 && bytes + size > maxBytes) {
                 return;
             }
             bytes += size;
-            missing.remove();
+            iterator.remove();
             out.accept(new LodModelPayload(subLevel.id(), subLevel.networkPose(), subLevel.model()));
-            sent.put(subLevel.id(), new Sent(subLevel, updates));
+            sent.put(subLevel, new Sent(subLevel, updates));
         }
     }
 
@@ -183,13 +213,11 @@ public final class PlayerView {
     }
 
     private static final class Sent {
-        private final int networkId;
         private final int modelVersion;
         private final int modelUpdate;
         private LodPose pose;
 
         private Sent(KnownSubLevel subLevel, int update) {
-            networkId = subLevel.networkPose().networkId();
             modelVersion = subLevel.modelVersion();
             modelUpdate = update;
             pose = subLevel.networkPose();

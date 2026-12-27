@@ -41,6 +41,7 @@ public final class SubLevelStore {
     private final Map<UUID, KnownSubLevel> subLevels = new HashMap<>();
     private final Map<String, Set<KnownSubLevel>> subLevelsByFile = new HashMap<>();
     private final Set<String> changedFiles = new HashSet<>();
+    private final SubLevelGrid grid = new SubLevelGrid();
     /** The loaded sub-levels at the last call of {@link #updatePoses}. */
     private final List<KnownSubLevel> loaded = new ArrayList<>();
     private int nextNetworkId;
@@ -115,6 +116,10 @@ public final class SubLevelStore {
         return Collections.unmodifiableList(loaded);
     }
 
+    SubLevelGrid grid() {
+        return grid;
+    }
+
     /** Goes up when a sub-level is forgotten. */
     int removals() {
         return removals;
@@ -148,6 +153,7 @@ public final class SubLevelStore {
     private void add(KnownSubLevel subLevel) {
         subLevels.put(subLevel.id(), subLevel);
         subLevelsByFile.computeIfAbsent(subLevel.file(), unused -> new HashSet<>()).add(subLevel);
+        grid.update(subLevel);
     }
 
     private static String fileAt(Vector3dc position) {
@@ -159,6 +165,7 @@ public final class SubLevelStore {
         if (subLevel != null) {
             subLevelsByFile.get(subLevel.file()).remove(subLevel);
             changedFiles.add(subLevel.file());
+            grid.remove(subLevel);
             removals++;
         }
     }
@@ -172,6 +179,7 @@ public final class SubLevelStore {
         // A model can be finished after its sub-level was forgotten.
         if (isKnown(subLevel)) {
             changedFiles.add(subLevel.file());
+            grid.update(subLevel);
         }
     }
 
