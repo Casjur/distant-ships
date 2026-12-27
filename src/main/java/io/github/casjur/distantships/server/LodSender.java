@@ -3,6 +3,7 @@ package io.github.casjur.distantships.server;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.network.LodModelPayload;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.server.level.ServerLevel;
@@ -29,9 +30,12 @@ final class LodSender {
         if (!(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
-        for (ServerPlayer player : level.players()) {
-            if ((level.getServer().getTickCount() + player.getId()) % TICKS_BETWEEN_UPDATES == 0
-                    && player.connection.hasChannel(LodModelPayload.TYPE)) {
+        List<ServerPlayer> players = level.players();
+        // Every tenth player gets a turn in the same tick, so each tick has about the same amount of work.
+        for (int i = level.getServer().getTickCount() % TICKS_BETWEEN_UPDATES; i < players.size();
+                i += TICKS_BETWEEN_UPDATES) {
+            ServerPlayer player = players.get(i);
+            if (player.connection.hasChannel(LodModelPayload.TYPE)) {
                 update(player, level);
             }
         }
