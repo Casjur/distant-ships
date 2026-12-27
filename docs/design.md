@@ -159,6 +159,8 @@ connected to something larger. Measured with 40% of them at spawn, 45% in 12 com
 | Saving, on another thread | 0.2 s | 0.3 s |
 | Reading everything when the server starts | 0.06 s | 0.06 s |
 
+Saving and reading were measured separately, with random positions and 8% of the sub-levels loaded.
+
 Each known sub-level takes about 1 KB of memory. So 10,000 is no problem. With 100,000, a full scan takes about 19 ms,
 which is too much with many players who fly around. Most of that goes to checking the models that the player already
 has, so sending fewer models would help more than finding them faster.
