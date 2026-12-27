@@ -65,9 +65,12 @@ Measured on an airship of 95 x 64 x 45 blocks:
 world. `SubLevelRecorder` keeps it up to date:
 
 - Sable tells when a sub-level is loaded, unloaded or deleted. Only a deleted one is forgotten.
-- Sable does not tell when blocks change. Loaded sub-levels are checked again every 30 seconds, at most one per
-  tick, so many sub-levels make the checks less frequent instead of making ticks slower. A model is only built again if the
-  blocks changed, and only sent again if the change is visible from outside.
+- Sable does not tell when blocks change, but NeoForge has an event for blocks that notify their neighbors, which
+  practically every change does. A sub-level is checked one minute after its first change, so building does not cause a
+  new model for every block. For other blocks in the world, the event costs about 20 ns.
+- All loaded sub-levels are also checked every 10 minutes, for the few changes without an event.
+- At most one sub-level is checked per tick. A model is only built again if the blocks changed, and only sent again if
+  the change is visible from outside.
 - An unloading sub-level is checked right away, because its blocks are gone afterwards.
 - Connected sub-levels get the same group.
 
@@ -84,11 +87,22 @@ forget. The channel is optional, so players without the mod can still join.
 - Each player gets an update twice per second, and these are spread over the ticks.
 - Most sub-levels are not loaded and cannot move, so an update normally only looks at the loaded ones. A full scan is
   done every 5 seconds, after the player moved 100 blocks, and after a sub-level is deleted.
-- Models are sent nearest first, up to a number of kilobytes per second.
-- A position takes about 20 bytes. Sub-levels beyond 1000 and 2000 blocks get a half and a quarter of the updates.
+- Models are sent nearest first, up to a number of kilobytes per second. Changed models are sent again, but beyond
+  1000 blocks at most every 5 minutes.
+- Small sub-levels are only sent to players who are close enough: up to 400 blocks away for each block of size, where
+  they are about two pixels wide. For connected sub-levels, the size of the whole group counts.
+- A position takes about 20 bytes. Sub-levels beyond 1000 and 2000 blocks get a half and a quarter of the updates, and
+  movement of less than about a pixel is not sent.
 
-An update takes about 0.04 ms for a player on a server that knows 2,000 sub-levels, of which 300 are loaded and moving.
-With 35 players that is about 0.15 ms per tick.
+An update takes 0.02 to 0.04 ms for a player on a server that knows 2,000 sub-levels, of which 300 are loaded and moving.
+With 35 players that is at most about 0.15 ms per tick.
+
+Considered, but not worth it for now:
+
+- **A quadtree** to find nearby sub-levels. Measured with 2,000 sub-levels and 35 players, it is as fast as looking at
+  all of them (11 microseconds per player), because it has to be kept up to date when sub-levels move.
+- **Sending only the changed blocks.** It saves a few kilobytes per minute, but the client would have to keep all
+  blocks in memory, still has to make the whole mesh, and could end up with a wrong model after a missed change.
 
 Server owners can set the distance and the speed in `config/distantships-server.toml`.
 

@@ -8,36 +8,50 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.neoforge.event.ForgeSableSubLevelContainerReadyEvent;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
+import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelBuilder;
 import io.github.casjur.distantships.model.LodModelCodec;
-import java.util.ArrayDeque;
 import java.util.Collection;
-import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nullable;
 import net.minecraft.Util;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import org.joml.Vector3dc;
 
 /**
  * Keeps the {@link SubLevelStore} of a level up to date.
  *
- * <p>Sable does not tell when the blocks of a sub-level change. Instead, all loaded sub-levels are checked in turn,
- * at most one per tick, so the work per tick does not grow with the number of sub-levels.
+ * <p>A sub-level is checked some time after its blocks change, so a player who is building does not cause a new model
+ * for every block. At most one sub-level is checked per tick.
  */
 final class SubLevelRecorder implements SubLevelObserver {
-    /** The shortest time between two checks of the same sub-level. */
-    private static final int TICKS_BETWEEN_ROUNDS = 30 * 20;
+    /** How long after the first change a sub-level is checked. */
+    private static final int CHANGE_DELAY_TICKS = 60 * 20;
+
+    /** Some changes do not cause an event, so once in a while all loaded sub-levels are checked. */
+    private static final int TICKS_BETWEEN_ROUNDS = 10 * 60 * 20;
+
+    private static final Map<ServerLevel, SubLevelRecorder> RECORDERS = new HashMap<>();
 
     private final ServerLevel level;
-    private final Deque<ServerSubLevel> toCheck = new ArrayDeque<>();
+    private final Set<ServerSubLevel> toCheck = new LinkedHashSet<>();
+    /** The changed sub-levels with the tick in which to check them, earliest first. */
+    private final Map<ServerSubLevel, Integer> changed = new LinkedHashMap<>();
     private int ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
 
     private SubLevelRecorder(ServerLevel level) {
@@ -49,7 +63,33 @@ final class SubLevelRecorder implements SubLevelObserver {
         @SubscribeEvent
         static void onContainerReady(ForgeSableSubLevelContainerReadyEvent event) {
             if (event.getLevel() instanceof ServerLevel level) {
-                event.getContainer().addObserver(new SubLevelRecorder(level));
+                SubLevelRecorder recorder = new SubLevelRecorder(level);
+                RECORDERS.put(level, recorder);
+                event.getContainer().addObserver(recorder);
+            }
+        }
+
+        @SubscribeEvent
+        static void onLevelUnload(LevelEvent.Unload event) {
+            if (event.getLevel() instanceof ServerLevel level) {
+                RECORDERS.remove(level);
+            }
+        }
+
+        /**
+         * Practically every way to change a block notifies its neighbors. The events for placing and breaking only
+         * cover players and other entities. This is called often, so it has to be fast for blocks outside sub-levels.
+         */
+        @SubscribeEvent(receiveCanceled = true)
+        static void onNeighborNotify(BlockEvent.NeighborNotifyEvent event) {
+            if (event.getLevel() instanceof ServerLevel level) {
+                ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+                if (container != null && container.inBounds(event.getPos())) {
+                    LevelPlot plot = container.getPlot(new ChunkPos(event.getPos()));
+                    if (plot != null) {
+                        RECORDERS.get(level).onBlocksChanged((ServerSubLevel) plot.getSubLevel());
+                    }
+                }
             }
         }
     }
@@ -57,12 +97,17 @@ final class SubLevelRecorder implements SubLevelObserver {
     @Override
     public void onSubLevelAdded(SubLevel subLevel) {
         // Its blocks may not be there yet, so wait for the next tick.
-        toCheck.addFirst((ServerSubLevel) subLevel);
+        toCheck.add((ServerSubLevel) subLevel);
+    }
+
+    private void onBlocksChanged(ServerSubLevel subLevel) {
+        changed.putIfAbsent(subLevel, level.getServer().getTickCount() + CHANGE_DELAY_TICKS);
     }
 
     @Override
     public void onSubLevelRemoved(SubLevel subLevel, SubLevelRemovalReason reason) {
         toCheck.remove((ServerSubLevel) subLevel);
+        changed.remove((ServerSubLevel) subLevel);
         if (reason == SubLevelRemovalReason.REMOVED) {
             SubLevelStore.get(level).forget(subLevel.getUniqueId());
         } else {
@@ -73,22 +118,28 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     @Override
     public void tick(SubLevelContainer container) {
-        if (ticksUntilNextRound > 0) {
-            ticksUntilNextRound--;
+        int now = level.getServer().getTickCount();
+        while (!changed.isEmpty() && changed.values().iterator().next() <= now) {
+            ServerSubLevel subLevel = changed.keySet().iterator().next();
+            changed.remove(subLevel);
+            toCheck.add(subLevel);
         }
-        if (toCheck.isEmpty() && ticksUntilNextRound == 0) {
+        if (--ticksUntilNextRound == 0) {
             toCheck.addAll(((ServerSubLevelContainer) container).getAllSubLevels());
             ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
         }
 
-        if (level.getServer().getTickCount() % LodSender.TICKS_BETWEEN_UPDATES == 0) {
+        if (now % LodSender.TICKS_BETWEEN_UPDATES == 0) {
             SubLevelStore.get(level).updatePoses((ServerSubLevelContainer) container);
         }
 
-        ServerSubLevel next = toCheck.poll();
-        if (next != null && !next.isRemoved()) {
-            record(next);
-            recordGroup(next);
+        if (!toCheck.isEmpty()) {
+            ServerSubLevel next = toCheck.iterator().next();
+            toCheck.remove(next);
+            if (!next.isRemoved()) {
+                record(next);
+                recordGroup(next);
+            }
         }
     }
 
