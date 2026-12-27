@@ -1,0 +1,5 @@
+{
+  "commands.distantships.preview.off": "Ship preview is off",
+  "commands.distantships.preview.on": "Showing simplified models of %s ships",
+  "commands.distantships.preview.ship": "%s: %s x %s x %s cells of %s blocks wide, %s faces"
+}

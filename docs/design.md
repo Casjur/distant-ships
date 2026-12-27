@@ -28,9 +28,26 @@ Sable keeps handling nearby ships. Beyond its range, this mod shows a simplified
 - Draws each distant ship as one mesh and smooths its movement between updates.
 - Hides the simplified ship while Sable shows the real one.
 
+## The model
+
+A model is a grid of cells. A cell is one block wide for small ships and doubles in size until the longest side
+of the ship fits in 64 cells. Each cell holds its most common block. Cells that cannot be seen from outside are
+filled, so interiors cost nothing to draw.
+
+Measured on an airship of 95 x 64 x 45 blocks:
+
+| | |
+|---|---|
+| Copying the blocks, on the server or client thread | 0.4 ms |
+| Building the model and mesh, on another thread | 25 ms |
+| Cells after compression, without the list of blocks | 2.4 KB |
+| Rectangles to draw | about 1,800 |
+
+`/distantships preview` shows the models above the real ships, to compare them.
+
 ## Milestones
 
-1. Singleplayer: draw a simplified model of a real ship, following its position and rotation.
+1. Done: draw a simplified model of a real ship in singleplayer, following its position and rotation.
 2. The server's ship list, including unloaded ships.
 3. Networking, tested on a local dedicated server.
 4. Blending with Voxy's terrain and with Iris shaders.
@@ -39,4 +56,5 @@ Sable keeps handling nearby ships. Beyond its range, this mod shows a simplified
 
 - How to share depth with Voxy, so terrain hides the ships behind it.
 - How to work next to SSRD, which extends the range of full ships.
-- How large models are in practice, and how much detail is worth sending.
+- Whether map colours are good enough, or the client should take colours from block textures.
+- How to show moving parts, such as propellers. They are not blocks of the ship, so models leave them out.

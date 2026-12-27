@@ -5,7 +5,8 @@ A NeoForge mod for Minecraft 1.21.1 that will show simplified versions of far aw
 for servers where players can see far with an LOD mod like Voxy, but ships disappear long before the
 terrain does.
 
-**Status:** early development. The mod does not show ships yet.
+**Status:** early development. The mod does not show distant ships yet, but `/distantships preview` shows the
+simplified models of nearby ones.
 
 ## Goals
 
