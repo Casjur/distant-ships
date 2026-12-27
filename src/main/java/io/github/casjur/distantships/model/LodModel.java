@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
+import net.neoforged.neoforge.common.Tags;
 import org.joml.Vector3d;
 
 /**
@@ -22,6 +23,9 @@ public record LodModel(
         BlockPos origin, int cellSize, int sizeX, int sizeY, int sizeZ, List<BlockState> palette, short[] cells) {
     public static final short EMPTY = 0;
     public static final short HIDDEN = -1;
+
+    /** How full a cell must be for blocks without a colour on maps. A panel of 3 pixels thick is just enough. */
+    private static final double MIN_LARGE_VOLUME = 3 / 16.0;
 
     /** Returns the cell at a position in the grid. Everything outside the grid is empty. */
     public short cell(int x, int y, int z) {
@@ -41,9 +45,25 @@ public record LodModel(
         return state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
     }
 
-    /** Whether a block is worth showing as a whole cell. Leaves out what does not show up on maps, such as levers. */
+    /** Whether a block is worth showing as a whole cell. Leaves out small ones, such as levers, and clear glass. */
     static boolean isLarge(BlockState state) {
-        return state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) != MapColor.NONE;
+        if (state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) != MapColor.NONE) {
+            return true;
+        }
+        // Not everything without a colour on maps is small. Levitite and cannons do not have one either.
+        return !state.isAir() && !state.is(Tags.Blocks.GLASS_BLOCKS) && !state.is(Tags.Blocks.GLASS_PANES)
+                && collisionVolume(state) >= MIN_LARGE_VOLUME;
+    }
+
+    private static double collisionVolume(BlockState state) {
+        try {
+            return state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).toAabbs().stream()
+                    .mapToDouble(box -> box.getXsize() * box.getYsize() * box.getZsize())
+                    .sum();
+        } catch (RuntimeException e) {
+            // Blocks can come from any mod, and the shape of some may depend on more than their state.
+            return 0;
+        }
     }
 
     /** Returns the block of a cell that is not empty or hidden. */
@@ -63,9 +83,13 @@ public record LodModel(
 
     /** Returns the same model without blocks that would look too large as a whole cell, such as glass and levers. */
     public LodModel withoutSmallBlocks() {
+        boolean[] isLarge = new boolean[palette.size() + 1];
+        for (int i = 0; i < palette.size(); i++) {
+            isLarge[i + 1] = isLarge(palette.get(i));
+        }
         short[] newCells = cells.clone();
         for (int i = 0; i < newCells.length; i++) {
-            if (newCells[i] > EMPTY && !isLarge(block(newCells[i]))) {
+            if (newCells[i] > EMPTY && !isLarge[newCells[i]]) {
                 newCells[i] = EMPTY;
             }
         }
