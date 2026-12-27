@@ -1,12 +1,12 @@
 # Distant Ships
 
-A NeoForge mod for Minecraft 1.21.1 that will show simplified versions of far away
+A NeoForge mod for Minecraft 1.21.1 that shows simplified versions of far away
 [Sable](https://github.com/ryanhcode/sable) sub-levels, such as Create Aeronautics ships. It is meant
 for servers where players can see far with an LOD mod like Voxy, but ships disappear long before the
 terrain does.
 
-**Status:** early development. The mod does not show distant ships yet, but `/distantships preview` shows the
-simplified models of nearby ones.
+**Status:** early development. Distant ships are visible, but without their moving parts, and they do not blend with
+Voxy's terrain or shaders yet.
 
 ## Goals
 
@@ -14,7 +14,7 @@ simplified models of nearby ones.
 - Almost no extra work for the server, and little network traffic.
 - Ships do not have to be loaded to be visible.
 
-The planned approach is described in [docs/design.md](docs/design.md).
+The approach is described in [docs/design.md](docs/design.md).
 
 ## Requirements
 
@@ -30,6 +30,7 @@ You need Java 21. On Windows, use `gradlew.bat` instead of `./gradlew`.
 |---|---|
 | `./gradlew build` | Builds the mod into `build/libs` |
 | `./gradlew runClient` | Starts the game with the mod, Aeronautics and Sodium |
+| `./gradlew runServer` | Starts a dedicated server in `run/server`, to join at `localhost` |
 | `./gradlew runGameTestServer` | Starts a server, runs the game tests and exits |
 
 Both `build` and `runGameTestServer` also run on GitHub for every push.

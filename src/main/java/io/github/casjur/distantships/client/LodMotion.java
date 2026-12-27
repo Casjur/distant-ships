@@ -1,0 +1,51 @@
+package io.github.casjur.distantships.client;
+
+import io.github.casjur.distantships.network.LodPose;
+import net.minecraft.util.Mth;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+
+/** Turns the few position updates from the server into smooth movement. */
+final class LodMotion {
+    /** The time between updates from the server is within this range while something moves. */
+    private static final long MIN_MILLIS = 500;
+    private static final long MAX_MILLIS = 2500;
+
+    private final Vector3d fromCenter = new Vector3d();
+    private final Quaternionf fromRotation = new Quaternionf();
+    private LodPose target;
+    private long startMillis;
+    private long durationMillis = MIN_MILLIS;
+
+    LodMotion(LodPose pose, long nowMillis) {
+        target = pose;
+        startMillis = nowMillis;
+        fromCenter.set(pose.center());
+        fromRotation.set(pose.rotation());
+    }
+
+    /** Starts moving from where the model is now to a new pose, in the time that the previous update took. */
+    void moveTo(LodPose pose, long nowMillis) {
+        Vector3d center = center(nowMillis);
+        Quaternionf rotation = rotation(nowMillis);
+        fromCenter.set(center);
+        fromRotation.set(rotation);
+        long sinceLast = nowMillis - startMillis;
+        // After a long time without updates, the model stood still, which says nothing about the next update.
+        durationMillis = sinceLast > MAX_MILLIS ? MIN_MILLIS : Math.max(sinceLast, MIN_MILLIS);
+        startMillis = nowMillis;
+        target = pose;
+    }
+
+    Vector3d center(long nowMillis) {
+        return fromCenter.lerp(target.center(), progress(nowMillis), new Vector3d());
+    }
+
+    Quaternionf rotation(long nowMillis) {
+        return fromRotation.slerp(target.rotation(), progress(nowMillis), new Quaternionf());
+    }
+
+    private float progress(long nowMillis) {
+        return Mth.clamp((float) (nowMillis - startMillis) / durationMillis, 0, 1);
+    }
+}

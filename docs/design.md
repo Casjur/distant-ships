@@ -32,7 +32,7 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 
 **Client**
 
-- Saves models on disk, so rejoining does not download them again.
+- Later: saves models on disk, so rejoining does not download them again.
 - Draws each model as one mesh and smooths its movement between updates.
 - Hides the model while Sable shows the real sub-level.
 
@@ -69,6 +69,28 @@ world. `SubLevelRecorder` keeps it up to date:
 Known limits: sub-levels that were unloaded before the mod was installed are unknown until they load once, and
 sub-levels that are deleted while the mod is not installed stay in the list.
 
+## Networking
+
+There are three messages, all from the server to the client: a new or changed model, new positions, and models to
+forget. The channel is optional, so players without the mod can still join.
+
+- Each player gets an update twice per second, and these are spread over the ticks.
+- Most sub-levels are not loaded and cannot move, so an update normally only looks at the loaded ones. A full scan is
+  done every 5 seconds, after the player moved 100 blocks, and after a sub-level is deleted.
+- Models are sent nearest first, up to a number of kilobytes per second.
+- A position takes about 20 bytes. Sub-levels beyond 1000 and 2000 blocks get a half and a quarter of the updates.
+
+An update takes about 0.04 ms for a player on a server that knows 2,000 sub-levels, of which 300 are loaded and moving.
+With 35 players that is about 0.15 ms per tick.
+
+Server owners can set the distance and the speed in `serverconfig/distantships-server.toml` in the world folder.
+
+Minecraft cannot draw beyond its far plane, which depends on the render distance. The client draws models beyond that
+closer and smaller, which looks the same.
+
+Known limits: a deleted sub-level can be visible as a model for up to half a second. Models are not lit like the
+rest of the world yet, and terrain drawn by Voxy does not hide them correctly.
+
 ## Moving parts
 
 Builds can have hundreds of moving parts, such as a dragon with many segments. There are two kinds.
@@ -88,8 +110,8 @@ Exact angles do not matter from far away, so the client can keep a part spinning
 
 1. Done: draw a simplified model of a real sub-level in singleplayer, following its position and rotation.
 2. Done: the server's list of sub-levels, including unloaded ones.
-3. Moving parts: contraptions and connected sub-levels.
-4. Networking, tested on a local dedicated server.
+3. Done: networking, tested on a local dedicated server.
+4. Moving parts: contraptions and connected sub-levels.
 5. Blending with Voxy's terrain and with Iris shaders.
 
 ## Open questions

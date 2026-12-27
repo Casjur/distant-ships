@@ -7,29 +7,19 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import dev.ryanhcode.sable.companion.math.Pose3dc;
-import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodQuad;
 import java.util.List;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.FastColor;
-import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
-import org.joml.Vector3dc;
 
-/** The mesh of a {@link LodModel} on the graphics card. Only use it on the render thread. */
+/** The mesh of a simplified model on the graphics card. Only use it on the render thread. */
 final class LodMesh implements AutoCloseable {
-    private final BlockPos origin;
-    private final int cellSize;
     private final VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
 
-    /** @param quads the quads of the model, of which there must be at least one */
-    LodMesh(LodModel model, List<LodQuad> quads) {
-        origin = model.origin();
-        cellSize = model.cellSize();
+    /** @param quads the outside of the model, with at least one quad */
+    LodMesh(List<LodQuad> quads) {
         int bytes = quads.size() * 4 * DefaultVertexFormat.POSITION_COLOR.getVertexSize();
         try (ByteBufferBuilder memory = new ByteBufferBuilder(bytes)) {
             BufferBuilder builder =
@@ -83,28 +73,10 @@ final class LodMesh implements AutoCloseable {
     /**
      * Draws the model.
      *
-     * @param pose       where the model is
-     * @param camera     where the camera is
+     * @param transform  from the cells of the model to the view of the camera
      * @param brightness from 0 for black to 1 for daylight
      */
-    void draw(Pose3dc pose, Vec3 camera, Matrix4f modelView, Matrix4f projection, float brightness) {
-        // Plot coordinates are in the millions, so subtract them as doubles before switching to floats.
-        Vector3dc position = pose.position();
-        Vector3dc pivot = pose.rotationPoint();
-        Vector3dc scale = pose.scale();
-        Matrix4f transform = new Matrix4f(modelView)
-                .translate(
-                        (float) (position.x() - camera.x),
-                        (float) (position.y() - camera.y),
-                        (float) (position.z() - camera.z))
-                .rotate(new Quaternionf(pose.orientation()))
-                .scale((float) scale.x(), (float) scale.y(), (float) scale.z())
-                .translate(
-                        (float) (origin.getX() - pivot.x()),
-                        (float) (origin.getY() - pivot.y()),
-                        (float) (origin.getZ() - pivot.z()))
-                .scale(cellSize);
-
+    void draw(Matrix4f transform, Matrix4f projection, float brightness) {
         RenderSystem.enableDepthTest();
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
