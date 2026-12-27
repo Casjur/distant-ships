@@ -117,8 +117,7 @@ final class LodPreview {
         }
 
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        float brightness = level.getSkyDarken(partialTick);
-        MODELS.forEach((subLevel, model) -> {
+        LodMesh.drawAll(() -> MODELS.forEach((subLevel, model) -> {
             if (subLevel.isRemoved()) {
                 return;
             }
@@ -126,8 +125,8 @@ final class LodPreview {
             pose.position().add(0, subLevel.boundingBox().maxY() - subLevel.boundingBox().minY() + 2, 0);
             Matrix4f transform = transform(pose, model.model(), event.getCamera().getPosition());
             model.mesh().draw(event.getModelViewMatrix().mul(transform, new Matrix4f()), event.getProjectionMatrix(),
-                    brightness);
-        });
+                    new Quaternionf(pose.orientation()));
+        }));
     }
 
     private static Matrix4f transform(Pose3dc pose, LodModel model, Vec3 camera) {

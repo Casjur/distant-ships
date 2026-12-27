@@ -26,6 +26,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -37,6 +38,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 final class DistantModels {
     /** By network id. */
     private static final Int2ObjectMap<DistantModel> MODELS = new Int2ObjectOpenHashMap<>();
+
+    private static final boolean HAS_VOXY = ModList.get().isLoaded("voxy");
 
     private DistantModels() {}
 
@@ -119,15 +122,26 @@ final class DistantModels {
         }
 
         ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
-        float farPlane = Minecraft.getInstance().gameRenderer.getDepthFar();
-        float brightness = level.getSkyDarken(event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        double maxDistance = maxDrawDistance();
         long now = Util.getMillis();
-        for (DistantModel model : MODELS.values()) {
-            if (!isShownBySable(container, model.subLevelId())) {
-                model.draw(event.getCamera().getPosition(), event.getModelViewMatrix(), event.getProjectionMatrix(),
-                        event.getFrustum(), farPlane, brightness, now);
+        LodMesh.drawAll(() -> {
+            for (DistantModel model : MODELS.values()) {
+                if (!isShownBySable(container, model.subLevelId())) {
+                    model.draw(event.getCamera().getPosition(), event.getModelViewMatrix(),
+                            event.getProjectionMatrix(), event.getFrustum(), maxDistance, now);
+                }
             }
-        }
+        });
+    }
+
+    /**
+     * Minecraft cannot draw beyond its far plane, and most shader packs hide everything beyond the render distance in
+     * fog. Voxy moves both of them further away, and drawing models where they really are lets its terrain hide them.
+     */
+    private static double maxDrawDistance() {
+        return HAS_VOXY
+                ? Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75
+                : Minecraft.getInstance().gameRenderer.getRenderDistance() * 0.6;
     }
 
     private static boolean isShownBySable(ClientSubLevelContainer container, UUID subLevelId) {

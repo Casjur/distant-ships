@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3d;
 
 /** A sub-level that the server told this client about. Only use it on the render thread. */
@@ -53,7 +54,12 @@ final class DistantModel implements AutoCloseable {
         halfSize = new Vector3d(model.sizeX(), model.sizeY(), model.sizeZ()).mul(model.cellSize() / 2.0);
     }
 
-    void draw(Vec3 camera, Matrix4f modelView, Matrix4f projection, Frustum frustum, float farPlane, float brightness,
+    /**
+     * Only call this within {@link LodMesh#drawAll}.
+     *
+     * @param maxDistance models further away than this are drawn closer and smaller
+     */
+    void draw(Vec3 camera, Matrix4f modelView, Matrix4f projection, Frustum frustum, double maxDistance,
             long nowMillis) {
         if (levels.isEmpty()) {
             return;
@@ -63,7 +69,7 @@ final class DistantModel implements AutoCloseable {
         int screenHeight = Minecraft.getInstance().getWindow().getHeight();
         double pixelsPerBlock = projection.m11() * screenHeight / 2 / center.length();
         Level level = chooseLevel(pixelsPerBlock);
-        double shrink = shrinkFactor(center.length(), farPlane);
+        double shrink = shrinkFactor(center.length(), maxDistance);
         center.mul(shrink);
         double radius = halfSize.length() * shrink;
         AABB bounds = AABB.ofSize(camera.add(center.x, center.y, center.z), 2 * radius, 2 * radius, 2 * radius);
@@ -71,13 +77,14 @@ final class DistantModel implements AutoCloseable {
             return;
         }
 
+        Quaternionf rotation = motion.rotation(nowMillis);
         Matrix4f transform = new Matrix4f(modelView)
                 .translate((float) center.x, (float) center.y, (float) center.z)
-                .rotate(motion.rotation(nowMillis))
+                .rotate(rotation)
                 .scale((float) shrink)
                 .translate((float) -halfSize.x, (float) -halfSize.y, (float) -halfSize.z)
                 .scale(level.cellSize);
-        level.mesh.draw(transform, projection, brightness);
+        level.mesh.draw(transform, projection, rotation);
     }
 
     /** Chooses the least detailed level that still looks good: one whose cells are one or two pixels wide. */
@@ -91,17 +98,16 @@ final class DistantModel implements AutoCloseable {
     }
 
     /**
-     * Minecraft cannot draw beyond the far plane. Models further away than half of that are moved closer and made
-     * smaller by the same factor, which looks the same. What is further away stays further away, so models still
-     * cover each other correctly.
+     * Models beyond the limit are moved closer and made smaller by the same factor, which looks the same. What is
+     * further away stays further away, so models still cover each other correctly.
+     *
+     * @param limit where this starts. Models are never drawn more than a fifth further away than this.
      */
-    static double shrinkFactor(double distance, double farPlane) {
-        double limit = farPlane / 2;
+    static double shrinkFactor(double distance, double limit) {
         if (distance <= limit) {
             return 1;
         }
-        double shownDistance = limit + (farPlane * 0.9 - limit) * (1 - limit / distance);
-        return shownDistance / distance;
+        return limit * (1.2 - 0.2 * limit / distance) / distance;
     }
 
     @Override
