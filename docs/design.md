@@ -106,11 +106,40 @@ Considered, but not worth it for now:
 
 Server owners can set the distance and the speed in `config/distantships-server.toml`.
 
-Minecraft cannot draw beyond its far plane, which depends on the render distance. The client draws models beyond that
-closer and smaller, which looks the same.
+Known limits: a deleted sub-level can be visible as a model for up to half a second.
 
-Known limits: a deleted sub-level can be visible as a model for up to half a second. Models are not lit like the
-rest of the world yet, and terrain drawn by Voxy does not hide them correctly.
+## Drawing
+
+Models are drawn the way Minecraft draws entities. Iris replaces that part of Minecraft, so shader packs light the models
+and add their own haze, without any code for Iris in this mod. Tested with Photon, Complementary Unbound and Mellow, by
+day and by night, with and without Voxy.
+
+Minecraft's own fog is turned off for models, because it hides everything beyond the render distance. Shader packs do
+the same, so without Voxy, models beyond 60% of the render distance are drawn closer and smaller, which looks the same.
+Voxy moves the far plane and the fog away, so with Voxy most models are drawn where they really are.
+
+Not tested yet: whether Voxy's terrain hides models behind it. AeroSMP's version of Voxy gets its terrain from the
+server, so this cannot be seen in singleplayer. Voxy has no API and its license does not allow copying code.
+
+## Large numbers
+
+AeroSMP may have far more sub-levels than the 2,000 used above. Sub-levels smaller than 4 blocks, such as debris, are
+ignored, unless they are connected to something larger. For the ones that are left, measured per number of known
+sub-levels:
+
+| Known | Memory | Full scan for one player | Saving, on the server thread |
+|---|---|---|---|
+| 10,000 | 10 MB | 0.8 ms | 46 ms |
+| 100,000 | 102 MB | 39 ms | 371 ms |
+| 1,000,000 | 1 GB | 342 ms | more than 4.5 s |
+
+So 10,000 is acceptable, but more is not. To do:
+
+- Save only what changed, instead of everything at once.
+- Keep unloaded sub-levels in a grid by position. They do not move, so unlike the quadtree above, it does not have to be
+  rebuilt all the time.
+- Draw many small models at once on the client. 3,000 visible models lower the frame rate from 1,148 to 53, or to 17
+  with Complementary, because each one is drawn separately.
 
 ## Moving parts
 
@@ -133,12 +162,12 @@ Exact angles do not matter from far away, so the client can keep a part spinning
 2. Done: the server's list of sub-levels, including unloaded ones.
 3. Done: networking, tested on a local dedicated server.
 4. Moving parts: contraptions and connected sub-levels.
-5. Blending with Voxy's terrain and with Iris shaders.
+5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
+6. Large numbers of sub-levels.
 
 ## Open questions
 
 - How to share depth with Voxy, so terrain hides the models behind it.
 - How to work next to SSRD, which extends the range of full sub-levels.
-- How to handle fog and lighting. Models have to look right with every shader and render distance, like Voxy does.
 - Whether to add soft shadows in corners. Without them, large surfaces of one block look flat.
 - How small a part must look before it is no longer worth sending or drawing.
