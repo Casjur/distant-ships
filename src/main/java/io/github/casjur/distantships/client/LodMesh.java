@@ -8,8 +8,8 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
-import io.github.casjur.distantships.model.ShipModel;
-import io.github.casjur.distantships.model.ShipQuad;
+import io.github.casjur.distantships.model.LodModel;
+import io.github.casjur.distantships.model.LodQuad;
 import java.util.List;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
@@ -20,14 +20,14 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3dc;
 
-/** The mesh of a simplified ship on the graphics card. Only use it on the render thread. */
-final class ShipMesh implements AutoCloseable {
+/** The mesh of a {@link LodModel} on the graphics card. Only use it on the render thread. */
+final class LodMesh implements AutoCloseable {
     private final BlockPos origin;
     private final int cellSize;
     private final VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
 
     /** @param quads the quads of the model, of which there must be at least one */
-    ShipMesh(ShipModel model, List<ShipQuad> quads) {
+    LodMesh(LodModel model, List<LodQuad> quads) {
         origin = model.origin();
         cellSize = model.cellSize();
         int bytes = quads.size() * 4 * DefaultVertexFormat.POSITION_COLOR.getVertexSize();
@@ -42,7 +42,7 @@ final class ShipMesh implements AutoCloseable {
         }
     }
 
-    private static void addQuad(BufferBuilder builder, ShipQuad quad) {
+    private static void addQuad(BufferBuilder builder, LodQuad quad) {
         int color = FastColor.ARGB32.colorFromFloat(1, shade(quad.face()), shade(quad.face()), shade(quad.face()));
         color = FastColor.ARGB32.multiply(color, FastColor.ARGB32.opaque(quad.color()));
 
@@ -60,7 +60,7 @@ final class ShipMesh implements AutoCloseable {
         }
     }
 
-    private static void addCorner(BufferBuilder builder, ShipQuad quad, int u, int v, int color) {
+    private static void addCorner(BufferBuilder builder, LodQuad quad, int u, int v, int color) {
         int outside = quad.face().getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         switch (quad.face().getAxis()) {
             case X -> builder.addVertex(quad.x() + outside, quad.y() + u, quad.z() + v);
@@ -81,9 +81,9 @@ final class ShipMesh implements AutoCloseable {
     }
 
     /**
-     * Draws the ship.
+     * Draws the model.
      *
-     * @param pose       where the ship is
+     * @param pose       where the model is
      * @param camera     where the camera is
      * @param brightness from 0 for black to 1 for daylight
      */

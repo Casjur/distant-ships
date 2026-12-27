@@ -2,36 +2,44 @@
 
 This describes the plan. Update it when a decision changes.
 
+## Terms
+
+- **Sub-level**: Sable's name for a group of blocks that moves freely, such as an airship, a car or one segment
+  of a dragon. The code uses this name. "Ship" is only used in the name of the mod.
+- **Contraption**: Create's name for blocks moved by a bearing, piston and so on, such as a propeller. A
+  contraption can be part of a sub-level.
+- **Model**: the simplified version of either one.
+
 ## The problem
 
-Sable only keeps a ship loaded while the chunk it is in is loaded on the server, and only sends ships
-within its tracking range (320 blocks by default). A ship that is sent arrives with all its chunks,
-and its movement is updated every tick. Raising that range makes every distant ship as expensive as a
+Sable only keeps a sub-level loaded while the chunk it is in is loaded on the server, and only sends those
+within its tracking range (320 blocks by default). A sub-level that is sent arrives with all its chunks,
+and its movement is updated every tick. Raising that range makes every distant sub-level as expensive as a
 nearby one.
 
 ## The approach
 
-Sable keeps handling nearby ships. Beyond its range, this mod shows a simplified model instead.
+Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simplified model instead.
 
 **Server**
 
-- Keeps a list of ships: position, rotation and a simplified model. The list is separate from Sable's
-  loaded ships, so an unloaded ship stays visible at its last known position.
-- Builds a model once, and again only after the ship's blocks change. Blocks are read on the server
+- Keeps a list of sub-levels: position, rotation and a simplified model. The list is separate from Sable's
+  loaded ones, so an unloaded sub-level stays visible at its last known position.
+- Builds a model once, and again only after the blocks change. Blocks are read on the server
   thread; the model is built on another thread.
-- Sends a model once, and spreads large amounts over time. Movement is sent less often for ships that
-  are further away, and not at all for ships that do not move.
+- Sends a model once, and spreads large amounts over time. Movement is sent less often for
+  sub-levels that are further away, and not at all for those that do not move.
 
 **Client**
 
 - Saves models on disk, so rejoining does not download them again.
-- Draws each distant ship as one mesh and smooths its movement between updates.
-- Hides the simplified ship while Sable shows the real one.
+- Draws each model as one mesh and smooths its movement between updates.
+- Hides the model while Sable shows the real sub-level.
 
 ## The model
 
-A model is a grid of cells. A cell is one block wide for small ships and doubles in size until the longest side
-of the ship fits in 64 cells. Each cell holds its most common block. Cells that cannot be seen from outside are
+A model is a grid of cells. A cell is one block wide for small sub-levels and doubles in size until the longest side
+fits in 64 cells. Each cell holds its most common block. Cells that cannot be seen from outside are
 filled, so interiors cost nothing to draw.
 
 Measured on an airship of 95 x 64 x 45 blocks:
@@ -43,18 +51,35 @@ Measured on an airship of 95 x 64 x 45 blocks:
 | Cells after compression, without the list of blocks | 2.4 KB |
 | Rectangles to draw | about 1,800 |
 
-`/distantships preview` shows the models above the real ships, to compare them.
+`/distantships preview` shows the models above the real sub-levels, to compare them.
+
+## Moving parts
+
+Builds can have hundreds of moving parts, such as a dragon with many segments. There are two kinds.
+
+**Connected sub-levels**, for example joined by swivel bearings, ropes or springs. Each one already gets its own
+model and position. Sable can list everything a sub-level is connected to, so the whole group can be handled as one:
+
+- Its parts are shown, hidden and sent together, so a dragon never loses its head halfway.
+- Parts are sent relative to the main part, in one message, and only when they move.
+- Parts that would look smaller than a few pixels are skipped.
+
+**Contraptions**, such as propellers. Current models leave these out. Sable gives access to their blocks and
+their position within the sub-level, without needing Create, so each can become an extra part with its own model.
+Exact angles do not matter from far away, so the client can keep a part spinning from its speed alone.
 
 ## Milestones
 
-1. Done: draw a simplified model of a real ship in singleplayer, following its position and rotation.
-2. The server's ship list, including unloaded ships.
-3. Networking, tested on a local dedicated server.
-4. Blending with Voxy's terrain and with Iris shaders.
+1. Done: draw a simplified model of a real sub-level in singleplayer, following its position and rotation.
+2. The server's list of sub-levels, including unloaded ones.
+3. Moving parts: contraptions and connected sub-levels.
+4. Networking, tested on a local dedicated server.
+5. Blending with Voxy's terrain and with Iris shaders.
 
 ## Open questions
 
-- How to share depth with Voxy, so terrain hides the ships behind it.
-- How to work next to SSRD, which extends the range of full ships.
-- Whether map colours are good enough, or the client should take colours from block textures.
-- How to show moving parts, such as propellers. They are not blocks of the ship, so models leave them out.
+- How to share depth with Voxy, so terrain hides the models behind it.
+- How to work next to SSRD, which extends the range of full sub-levels.
+- Whether to take colours from block textures instead of map colours. The client would work out the average colour
+  of each side of a block once, so drawing would cost the same. It may split some rectangles into more pieces.
+- How small a part must look before it is no longer worth sending or drawing.

@@ -5,11 +5,11 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import io.github.casjur.distantships.DistantShips;
-import io.github.casjur.distantships.model.ShipMesher;
-import io.github.casjur.distantships.model.ShipModel;
-import io.github.casjur.distantships.model.ShipModelBuilder;
-import io.github.casjur.distantships.model.ShipQuad;
-import io.github.casjur.distantships.model.ShipSnapshot;
+import io.github.casjur.distantships.model.BlockSnapshot;
+import io.github.casjur.distantships.model.LodMesher;
+import io.github.casjur.distantships.model.LodModel;
+import io.github.casjur.distantships.model.LodModelBuilder;
+import io.github.casjur.distantships.model.LodQuad;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,20 +28,20 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
- * Shows the simplified model of every nearby ship above the ship itself, to compare the two.
+ * Shows the simplified model of every nearby sub-level above the sub-level itself, to compare the two.
  *
  * <p>{@code /distantships preview} turns it on and off. The models are made when it is turned on, so later changes
- * to a ship do not show up.
+ * to a sub-level do not show up.
  */
 @EventBusSubscriber(modid = DistantShips.MODID, value = Dist.CLIENT)
-final class ShipPreview {
-    private static final Map<ClientSubLevel, ShipMesh> MESHES = new HashMap<>();
+final class LodPreview {
+    private static final Map<ClientSubLevel, LodMesh> MESHES = new HashMap<>();
 
     private static boolean enabled;
     /** Goes up whenever the preview is turned off, so that models that are finished too late can be ignored. */
     private static int session;
 
-    private ShipPreview() {}
+    private LodPreview() {}
 
     @SubscribeEvent
     static void onRegisterCommands(RegisterClientCommandsEvent event) {
@@ -56,16 +56,16 @@ final class ShipPreview {
 
     private static int toggle(CommandSourceStack source) {
         ClientLevel level = Minecraft.getInstance().level;
-        ClientSubLevelContainer ships = level == null ? null : SubLevelContainer.getContainer(level);
-        if (enabled || ships == null) {
+        ClientSubLevelContainer subLevels = level == null ? null : SubLevelContainer.getContainer(level);
+        if (enabled || subLevels == null) {
             disable();
             source.sendSuccess(() -> Component.translatable("commands.distantships.preview.off"), false);
             return 0;
         }
 
         enabled = true;
-        List<ClientSubLevel> loaded = ships.getAllSubLevels().stream().filter(ClientSubLevel::isFinalized).toList();
-        loaded.forEach(ship -> addShip(ship, source));
+        List<ClientSubLevel> loaded = subLevels.getAllSubLevels().stream().filter(ClientSubLevel::isFinalized).toList();
+        loaded.forEach(subLevel -> addSubLevel(subLevel, source));
         source.sendSuccess(() -> Component.translatable("commands.distantships.preview.on", loaded.size()), false);
         return loaded.size();
     }
@@ -73,34 +73,34 @@ final class ShipPreview {
     private static void disable() {
         enabled = false;
         session++;
-        MESHES.values().forEach(ShipMesh::close);
+        MESHES.values().forEach(LodMesh::close);
         MESHES.clear();
     }
 
-    private static void addShip(ClientSubLevel ship, CommandSourceStack source) {
-        ShipSnapshot snapshot = ShipSnapshot.of(ship);
+    private static void addSubLevel(ClientSubLevel subLevel, CommandSourceStack source) {
+        BlockSnapshot snapshot = BlockSnapshot.of(subLevel);
         int startedIn = session;
         CompletableFuture
                 .supplyAsync(() -> {
-                    ShipModel model = ShipModelBuilder.build(snapshot);
-                    return new Result(model, ShipMesher.mesh(model));
+                    LodModel model = LodModelBuilder.build(snapshot);
+                    return new Result(model, LodMesher.mesh(model));
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
                     if (startedIn == session && !result.quads().isEmpty()) {
-                        MESHES.put(ship, new ShipMesh(result.model(), result.quads()));
-                        source.sendSuccess(() -> describe(ship, result), false);
+                        MESHES.put(subLevel, new LodMesh(result.model(), result.quads()));
+                        source.sendSuccess(() -> describe(subLevel, result), false);
                     }
                 }, Minecraft.getInstance())
                 .exceptionally(error -> {
-                    DistantShips.LOGGER.error("Could not make a model of {}", ship, error);
+                    DistantShips.LOGGER.error("Could not make a model of {}", subLevel, error);
                     return null;
                 });
     }
 
-    private static Component describe(ClientSubLevel ship, Result result) {
-        ShipModel model = result.model();
-        String name = ship.getName() == null ? ship.getUniqueId().toString() : ship.getName();
-        return Component.translatable("commands.distantships.preview.ship", name,
+    private static Component describe(ClientSubLevel subLevel, Result result) {
+        LodModel model = result.model();
+        String name = subLevel.getName() == null ? subLevel.getUniqueId().toString() : subLevel.getName();
+        return Component.translatable("commands.distantships.preview.sub_level", name,
                 model.sizeX(), model.sizeY(), model.sizeZ(), model.cellSize(), result.quads().size());
     }
 
@@ -113,16 +113,16 @@ final class ShipPreview {
 
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float brightness = level.getSkyDarken(partialTick);
-        MESHES.forEach((ship, mesh) -> {
-            if (ship.isRemoved()) {
+        MESHES.forEach((subLevel, mesh) -> {
+            if (subLevel.isRemoved()) {
                 return;
             }
-            Pose3d pose = new Pose3d(ship.renderPose(partialTick));
-            pose.position().add(0, ship.boundingBox().maxY() - ship.boundingBox().minY() + 2, 0);
+            Pose3d pose = new Pose3d(subLevel.renderPose(partialTick));
+            pose.position().add(0, subLevel.boundingBox().maxY() - subLevel.boundingBox().minY() + 2, 0);
             mesh.draw(pose, event.getCamera().getPosition(), event.getModelViewMatrix(), event.getProjectionMatrix(),
                     brightness);
         });
     }
 
-    private record Result(ShipModel model, List<ShipQuad> quads) {}
+    private record Result(LodModel model, List<LodQuad> quads) {}
 }

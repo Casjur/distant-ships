@@ -9,6 +9,7 @@ decisions, and keep it up to date.
   `net.minecraft.client`, because that crashes a dedicated server.
 - **Prefer APIs and events over mixins.** When a mixin is unavoidable, keep it small and explain why.
 - **Do not copy code** from Sable (PolyForm Shield) or SSRD (All Rights Reserved).
+- **Use Sable's terms in code**: "sub-level", not "ship". See the terms in `docs/design.md`.
 - Versions follow the Aero SMP pack and live in `gradle.properties`.
 - Check changes with `./gradlew build runGameTestServer`. Game tests live in `src/gametest`.
 - Keep commits small, with one purpose each.

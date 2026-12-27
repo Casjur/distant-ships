@@ -14,37 +14,41 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
 
 /**
- * A copy of a ship's blocks that can be read from any thread.
+ * A copy of a group of blocks that can be read from any thread.
  *
- * @param min      the lowest corner of the ship, in the coordinates of Sable's plot
- * @param max      the highest corner of the ship, inclusive
- * @param sections the ship's blocks, by {@link SectionPos#asLong(int, int, int)}
+ * @param min      the lowest corner of the blocks, in the coordinates of Sable's plot
+ * @param max      the highest corner of the blocks, inclusive
+ * @param sections the blocks, by {@link SectionPos#asLong(int, int, int)}
  */
-public record ShipSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedContainer<BlockState>> sections) {
-    /** Copies the blocks of a ship. Must be called on the thread that owns the ship's level. */
-    public static ShipSnapshot of(SubLevel ship) {
+public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedContainer<BlockState>> sections) {
+    /** Copies the blocks of a sub-level. Must be called on the thread that owns its level. */
+    public static BlockSnapshot of(SubLevel subLevel) {
         Long2ObjectMap<PalettedContainer<BlockState>> sections = new Long2ObjectOpenHashMap<>();
-        for (PlotChunkHolder holder : ship.getPlot().getLoadedChunks()) {
+        for (PlotChunkHolder holder : subLevel.getPlot().getLoadedChunks()) {
             LevelChunk chunk = holder.getChunk();
             for (int i = 0; i < chunk.getSectionsCount(); i++) {
                 LevelChunkSection section = chunk.getSection(i);
                 if (!section.hasOnlyAir()) {
-                    long pos = SectionPos.asLong(chunk.getPos().x, chunk.getSectionYFromSectionIndex(i), chunk.getPos().z);
+                    int sectionY = chunk.getSectionYFromSectionIndex(i);
+                    long pos = SectionPos.asLong(chunk.getPos().x, sectionY, chunk.getPos().z);
                     sections.put(pos, section.getStates().copy());
                 }
             }
         }
 
-        BoundingBox3ic bounds = ship.getPlot().getBoundingBox();
-        return new ShipSnapshot(
+        BoundingBox3ic bounds = subLevel.getPlot().getBoundingBox();
+        return new BlockSnapshot(
                 new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ()),
                 new BlockPos(bounds.maxX(), bounds.maxY(), bounds.maxZ()),
                 sections);
     }
 
     public BlockState getBlockState(int x, int y, int z) {
-        PalettedContainer<BlockState> section = sections.get(SectionPos.asLong(
-                SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(y), SectionPos.blockToSectionCoord(z)));
+        long pos = SectionPos.asLong(
+                SectionPos.blockToSectionCoord(x),
+                SectionPos.blockToSectionCoord(y),
+                SectionPos.blockToSectionCoord(z));
+        PalettedContainer<BlockState> section = sections.get(pos);
         if (section == null) {
             return Blocks.AIR.defaultBlockState();
         }

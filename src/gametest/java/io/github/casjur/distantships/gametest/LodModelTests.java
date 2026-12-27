@@ -6,10 +6,10 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
-import io.github.casjur.distantships.model.ShipMesher;
-import io.github.casjur.distantships.model.ShipModel;
-import io.github.casjur.distantships.model.ShipModelBuilder;
-import io.github.casjur.distantships.model.ShipSnapshot;
+import io.github.casjur.distantships.model.BlockSnapshot;
+import io.github.casjur.distantships.model.LodMesher;
+import io.github.casjur.distantships.model.LodModel;
+import io.github.casjur.distantships.model.LodModelBuilder;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.List;
@@ -27,54 +27,54 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder(DistantShips.MODID)
 @PrefixGameTestTemplate(false)
-public class ShipModelTests {
+public class LodModelTests {
     @GameTest(template = "empty")
     public static void sidesAreMergedIntoOneQuad(GameTestHelper helper) {
-        ShipModel model = ShipModelBuilder.build(stoneCube(20, pos -> true));
+        LodModel model = LodModelBuilder.build(stoneCube(20, pos -> true));
         helper.assertValueEqual(model.cellSize(), 1, "cell size");
-        helper.assertValueEqual(ShipMesher.mesh(model).size(), 6, "quads");
+        helper.assertValueEqual(LodMesher.mesh(model).size(), 6, "quads");
         helper.succeed();
     }
 
     @GameTest(template = "empty")
     public static void closedInteriorIsHidden(GameTestHelper helper) {
-        ShipModel model = ShipModelBuilder.build(stoneCube(5, pos -> isShell(pos, 5)));
-        helper.assertValueEqual(ShipMesher.mesh(model).size(), 6, "quads");
+        LodModel model = LodModelBuilder.build(stoneCube(5, pos -> isShell(pos, 5)));
+        helper.assertValueEqual(LodMesher.mesh(model).size(), 6, "quads");
         helper.succeed();
     }
 
     @GameTest(template = "empty")
     public static void openInteriorIsVisible(GameTestHelper helper) {
         BlockPos hole = new BlockPos(2, 4, 2);
-        ShipModel model = ShipModelBuilder.build(stoneCube(5, pos -> isShell(pos, 5) && !pos.equals(hole)));
-        helper.assertValueEqual(model.cell(2, 2, 2), ShipModel.EMPTY, "cell in the middle");
+        LodModel model = LodModelBuilder.build(stoneCube(5, pos -> isShell(pos, 5) && !pos.equals(hole)));
+        helper.assertValueEqual(model.cell(2, 2, 2), LodModel.EMPTY, "cell in the middle");
         helper.succeed();
     }
 
     @GameTest(template = "empty")
-    public static void largeShipsGetLargerCells(GameTestHelper helper) {
-        ShipModel model = ShipModelBuilder.build(stoneCube(65, pos -> true));
+    public static void largeModelsGetLargerCells(GameTestHelper helper) {
+        LodModel model = LodModelBuilder.build(stoneCube(65, pos -> true));
         helper.assertValueEqual(model.cellSize(), 2, "cell size");
         helper.assertValueEqual(model.sizeX(), 33, "width");
-        helper.assertValueEqual(ShipMesher.mesh(model).size(), 6, "quads");
+        helper.assertValueEqual(LodMesher.mesh(model).size(), 6, "quads");
         helper.succeed();
     }
 
     @GameTest(template = "empty")
-    public static void realShipCanBeRead(GameTestHelper helper) {
+    public static void realSubLevelCanBeRead(GameTestHelper helper) {
         BlockPos start = helper.absolutePos(new BlockPos(0, 2, 0));
         BlockPos end = start.offset(2, 0, 1);
         List<BlockPos> blocks = BlockPos.betweenClosedStream(start, end).map(BlockPos::immutable).toList();
         blocks.forEach(pos -> helper.getLevel().setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState()));
 
-        ServerSubLevel ship = SubLevelAssemblyHelper.assembleBlocks(helper.getLevel(), start, blocks,
+        ServerSubLevel subLevel = SubLevelAssemblyHelper.assembleBlocks(helper.getLevel(), start, blocks,
                 new BoundingBox3i(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ()));
-        ShipModel model = ShipModelBuilder.build(ShipSnapshot.of(ship));
-        SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
+        LodModel model = LodModelBuilder.build(BlockSnapshot.of(subLevel));
+        SubLevelContainer.getContainer(helper.getLevel()).removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
 
         helper.assertValueEqual(model.sizeX() * model.sizeY() * model.sizeZ(), 6, "cells");
         helper.assertValueEqual(model.palette(), List.of(Blocks.STONE.defaultBlockState()), "blocks");
-        helper.assertValueEqual(ShipMesher.mesh(model).size(), 6, "quads");
+        helper.assertValueEqual(LodMesher.mesh(model).size(), 6, "quads");
         helper.succeed();
     }
 
@@ -83,7 +83,7 @@ public class ShipModelTests {
     }
 
     /** Makes a cube of stone with its lowest corner at 0, 0, 0, containing only the chosen positions. */
-    private static ShipSnapshot stoneCube(int size, Predicate<BlockPos> hasBlock) {
+    private static BlockSnapshot stoneCube(int size, Predicate<BlockPos> hasBlock) {
         Long2ObjectMap<PalettedContainer<BlockState>> sections = new Long2ObjectOpenHashMap<>();
         BlockPos max = new BlockPos(size - 1, size - 1, size - 1);
         for (BlockPos pos : BlockPos.betweenClosed(BlockPos.ZERO, max)) {
@@ -94,6 +94,6 @@ public class ShipModelTests {
                         .set(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, Blocks.STONE.defaultBlockState());
             }
         }
-        return new ShipSnapshot(BlockPos.ZERO, max, sections);
+        return new BlockSnapshot(BlockPos.ZERO, max, sections);
     }
 }

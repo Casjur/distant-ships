@@ -12,14 +12,14 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
 
-/** Turns the blocks of a ship into a {@link ShipModel}. Safe to use on any thread. */
-public final class ShipModelBuilder {
-    /** Ships that are longer than this many blocks get larger cells. */
+/** Turns blocks into a {@link LodModel}. Safe to use on any thread. */
+public final class LodModelBuilder {
+    /** Anything longer than this many blocks gets larger cells. */
     private static final int MAX_CELLS_PER_SIDE = 64;
 
     private static final Direction[] DIRECTIONS = Direction.values();
 
-    private final ShipSnapshot ship;
+    private final BlockSnapshot blocks;
     private final int cellSize;
     private final int sizeX;
     private final int sizeY;
@@ -28,11 +28,11 @@ public final class ShipModelBuilder {
     private final List<BlockState> palette = new ArrayList<>();
     private final Object2IntMap<BlockState> paletteIndices = new Object2IntOpenHashMap<>();
 
-    private ShipModelBuilder(ShipSnapshot ship) {
-        this.ship = ship;
-        int blocksX = ship.max().getX() - ship.min().getX() + 1;
-        int blocksY = ship.max().getY() - ship.min().getY() + 1;
-        int blocksZ = ship.max().getZ() - ship.min().getZ() + 1;
+    private LodModelBuilder(BlockSnapshot blocks) {
+        this.blocks = blocks;
+        int blocksX = blocks.max().getX() - blocks.min().getX() + 1;
+        int blocksY = blocks.max().getY() - blocks.min().getY() + 1;
+        int blocksZ = blocks.max().getZ() - blocks.min().getZ() + 1;
         cellSize = cellSize(Math.max(blocksX, Math.max(blocksY, blocksZ)));
         sizeX = Math.ceilDiv(blocksX, cellSize);
         sizeY = Math.ceilDiv(blocksY, cellSize);
@@ -40,11 +40,11 @@ public final class ShipModelBuilder {
         cells = new short[sizeX * sizeY * sizeZ];
     }
 
-    public static ShipModel build(ShipSnapshot ship) {
-        ShipModelBuilder builder = new ShipModelBuilder(ship);
+    public static LodModel build(BlockSnapshot blocks) {
+        LodModelBuilder builder = new LodModelBuilder(blocks);
         builder.fillCells();
         builder.fillHiddenCells();
-        return new ShipModel(ship.min(), builder.cellSize, builder.sizeX, builder.sizeY, builder.sizeZ,
+        return new LodModel(blocks.min(), builder.cellSize, builder.sizeX, builder.sizeY, builder.sizeZ,
                 List.copyOf(builder.palette), builder.cells);
     }
 
@@ -64,7 +64,7 @@ public final class ShipModelBuilder {
                     counts.clear();
                     countBlocks(x, y, z, counts);
                     if (!counts.isEmpty()) {
-                        cells[ShipModel.index(x, y, z, sizeX, sizeZ)] = paletteEntry(mostCommon(counts));
+                        cells[LodModel.index(x, y, z, sizeX, sizeZ)] = paletteEntry(mostCommon(counts));
                     }
                 }
             }
@@ -72,11 +72,11 @@ public final class ShipModelBuilder {
     }
 
     private void countBlocks(int cellX, int cellY, int cellZ, Object2IntMap<BlockState> counts) {
-        BlockPos start = ship.min().offset(cellX * cellSize, cellY * cellSize, cellZ * cellSize);
+        BlockPos start = blocks.min().offset(cellX * cellSize, cellY * cellSize, cellZ * cellSize);
         for (int y = 0; y < cellSize; y++) {
             for (int z = 0; z < cellSize; z++) {
                 for (int x = 0; x < cellSize; x++) {
-                    BlockState state = ship.getBlockState(start.getX() + x, start.getY() + y, start.getZ() + z);
+                    BlockState state = blocks.getBlockState(start.getX() + x, start.getY() + y, start.getZ() + z);
                     if (isVisible(state)) {
                         counts.mergeInt(state, 1, Integer::sum);
                     }
@@ -104,7 +104,7 @@ public final class ShipModelBuilder {
 
     private short paletteEntry(BlockState state) {
         int entry = paletteIndices.getInt(state);
-        if (entry == ShipModel.EMPTY) {
+        if (entry == LodModel.EMPTY) {
             palette.add(state);
             entry = palette.size();
             paletteIndices.put(state, entry);
@@ -112,13 +112,13 @@ public final class ShipModelBuilder {
         return (short) entry;
     }
 
-    /** Fills every empty cell that the air around the ship cannot reach. */
+    /** Fills every empty cell that the air around the model cannot reach. */
     private void fillHiddenCells() {
         if (palette.isEmpty()) {
             return;
         }
 
-        // The search runs on a grid with one extra cell on every side, so it can go around the ship.
+        // The search runs on a grid with one extra cell on every side, so it can go around the model.
         int width = sizeX + 2;
         int height = sizeY + 2;
         int depth = sizeZ + 2;
@@ -138,7 +138,7 @@ public final class ShipModelBuilder {
                 if (nextX < 0 || nextY < 0 || nextZ < 0 || nextX >= width || nextY >= height || nextZ >= depth) {
                     continue;
                 }
-                int next = ShipModel.index(nextX, nextY, nextZ, width, depth);
+                int next = LodModel.index(nextX, nextY, nextZ, width, depth);
                 if (!reached.get(next) && isEmpty(nextX - 1, nextY - 1, nextZ - 1)) {
                     reached.set(next);
                     queue.enqueue(next);
@@ -149,8 +149,8 @@ public final class ShipModelBuilder {
         for (int y = 0; y < sizeY; y++) {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {
-                    if (isEmpty(x, y, z) && !reached.get(ShipModel.index(x + 1, y + 1, z + 1, width, depth))) {
-                        cells[ShipModel.index(x, y, z, sizeX, sizeZ)] = 1;
+                    if (isEmpty(x, y, z) && !reached.get(LodModel.index(x + 1, y + 1, z + 1, width, depth))) {
+                        cells[LodModel.index(x, y, z, sizeX, sizeZ)] = 1;
                     }
                 }
             }
@@ -159,6 +159,6 @@ public final class ShipModelBuilder {
 
     private boolean isEmpty(int x, int y, int z) {
         return x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ
-                || cells[ShipModel.index(x, y, z, sizeX, sizeZ)] == ShipModel.EMPTY;
+                || cells[LodModel.index(x, y, z, sizeX, sizeZ)] == LodModel.EMPTY;
     }
 }

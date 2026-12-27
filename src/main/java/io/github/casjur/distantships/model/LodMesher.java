@@ -7,14 +7,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
 
-/** Covers the outside of a {@link ShipModel} with as few rectangles as is practical. Safe to use on any thread. */
-public final class ShipMesher {
+/** Covers the outside of a {@link LodModel} with as few rectangles as is practical. Safe to use on any thread. */
+public final class LodMesher {
     private static final int NO_FACE = -1;
 
-    private ShipMesher() {}
+    private LodMesher() {}
 
-    public static List<ShipQuad> mesh(ShipModel model) {
-        List<ShipQuad> quads = new ArrayList<>();
+    public static List<LodQuad> mesh(LodModel model) {
+        List<LodQuad> quads = new ArrayList<>();
         for (Direction face : Direction.values()) {
             meshFace(model, face, quads);
         }
@@ -22,7 +22,7 @@ public final class ShipMesher {
     }
 
     /** Handles all faces in one direction, one layer of cells at a time. */
-    private static void meshFace(ShipModel model, Direction face, List<ShipQuad> quads) {
+    private static void meshFace(LodModel model, Direction face, List<LodQuad> quads) {
         int[] size = {model.sizeX(), model.sizeY(), model.sizeZ()};
         int axis = face.getAxis().ordinal();
         int widthAxis = (axis + 1) % 3;
@@ -42,17 +42,17 @@ public final class ShipMesher {
         }
     }
 
-    private static int faceColor(ShipModel model, Direction face, int[] pos) {
+    private static int faceColor(LodModel model, Direction face, int[] pos) {
         short cell = model.cell(pos[0], pos[1], pos[2]);
         short neighbor = model.cell(pos[0] + face.getStepX(), pos[1] + face.getStepY(), pos[2] + face.getStepZ());
-        if (cell == ShipModel.EMPTY || neighbor != ShipModel.EMPTY) {
+        if (cell == LodModel.EMPTY || neighbor != LodModel.EMPTY) {
             return NO_FACE;
         }
         return model.block(cell).getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col;
     }
 
     /** Merges faces of the same colour, and clears them from {@code colors}. */
-    private static void mergeLayer(Direction face, int layer, int[] colors, int sizeU, int sizeV, List<ShipQuad> quads) {
+    private static void mergeLayer(Direction face, int layer, int[] colors, int sizeU, int sizeV, List<LodQuad> quads) {
         for (int v = 0; v < sizeV; v++) {
             for (int u = 0; u < sizeU; u++) {
                 int color = colors[v * sizeU + u];
@@ -86,11 +86,11 @@ public final class ShipMesher {
         return true;
     }
 
-    private static ShipQuad quad(Direction face, int layer, int u, int v, int width, int height, int color) {
+    private static LodQuad quad(Direction face, int layer, int u, int v, int width, int height, int color) {
         return switch (face.getAxis()) {
-            case X -> new ShipQuad(face, layer, u, v, width, height, color);
-            case Y -> new ShipQuad(face, v, layer, u, width, height, color);
-            case Z -> new ShipQuad(face, u, v, layer, width, height, color);
+            case X -> new LodQuad(face, layer, u, v, width, height, color);
+            case Y -> new LodQuad(face, v, layer, u, width, height, color);
+            case Z -> new LodQuad(face, u, v, layer, width, height, color);
         };
     }
 }
