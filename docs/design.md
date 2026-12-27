@@ -258,6 +258,9 @@ as levitite, are only left out if they are glass or fill less than 3/16 of their
 **Shafts and cogwheels** have an empty model, because Create draws them itself while they turn. The client remembers the
 models from before mods replace them, and uses those. They stand still on models, also when the real ones turn.
 
+**Single-block propellers** are not going to turn either. They are hard to see from far away, and each one would be a
+separate moving part for the server and the client.
+
 **Chests, beds and shulker boxes** are drawn by code in Minecraft. `FurnitureShapes` puts the same shapes in the mesh. Their
 40 textures are added to the ones of normal blocks, so they do not need separate draw calls. That takes less than 1 MB of
 video memory. On an airship with 158 of these blocks and shafts, the mesh gets 3% larger (59,900 instead of 58,000
@@ -281,7 +284,9 @@ Copycats do not connect their textures the way a player may have set them.
 4. Done: moving parts, both contraptions and connected sub-levels. Springs and ropes are not shown.
 5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
 6. Done: large numbers of sub-levels, up to tens of thousands.
-7. Fix the [blocks that look wrong](#blocks-that-look-wrong).
+7. Fix the [blocks that look wrong](#blocks-that-look-wrong). The most noticeable ones are done.
+8. Near the end: more settings, such as whether parts turn, how small a part or sub-level may look before it is left out,
+   and from how close textures are shown.
 
 ## Open questions
 
