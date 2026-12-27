@@ -16,8 +16,10 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.Util;
@@ -26,6 +28,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -40,6 +43,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 final class DistantModels {
     /** By network id. */
     private static final Int2ObjectMap<DistantModel> MODELS = new Int2ObjectOpenHashMap<>();
+
+    private static final StillModels STILL_MODELS = new StillModels();
 
     private static final boolean HAS_VOXY = ModList.get().isLoaded("voxy");
 
@@ -129,6 +134,7 @@ final class DistantModels {
         if (event.getLevel() instanceof ClientLevel) {
             MODELS.values().forEach(DistantModel::close);
             MODELS.clear();
+            STILL_MODELS.clear();
         }
     }
 
@@ -142,12 +148,29 @@ final class DistantModels {
         ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
         double maxDistance = maxDrawDistance();
         long now = Util.getMillis();
-        List<LodDraw> draws = new ArrayList<>();
+        Vec3 camera = event.getCamera().getPosition();
+        double pixelsPerBlockAtOneBlock =
+                event.getProjectionMatrix().m11() * Minecraft.getInstance().getWindow().getHeight() / 2;
+        STILL_MODELS.update(MODELS.values(), camera, pixelsPerBlockAtOneBlock, now);
+
+        Set<DistantModel> separate = new HashSet<>();
+        Set<DistantModel> hidden = new HashSet<>();
         for (DistantModel model : MODELS.values()) {
-            if (!isShownBySable(container, model.subLevelId())) {
-                LodDraw draw = model.prepare(event.getCamera().getPosition(), event.getModelViewMatrix(),
-                        event.getProjectionMatrix(), event.getFrustum(), maxDistance, now,
-                        DistantModels::loadTexturedMesh);
+            if (isShownBySable(container, model.subLevelId())) {
+                hidden.add(model);
+            } else if (model.updateTexturedMesh(
+                    camera, pixelsPerBlockAtOneBlock, now, DistantModels::loadTexturedMesh)) {
+                separate.add(model);
+            }
+        }
+
+        List<LodDraw> draws = new ArrayList<>();
+        Set<DistantModel> combined = STILL_MODELS.prepare(camera, event.getModelViewMatrix(), event.getFrustum(),
+                maxDistance, model -> !hidden.contains(model) && !separate.contains(model), draws);
+        for (DistantModel model : MODELS.values()) {
+            if (!hidden.contains(model) && !combined.contains(model)) {
+                LodDraw draw = model.prepare(camera, event.getModelViewMatrix(), event.getProjectionMatrix(),
+                        event.getFrustum(), maxDistance, now);
                 if (draw != null) {
                     draws.add(draw);
                 }

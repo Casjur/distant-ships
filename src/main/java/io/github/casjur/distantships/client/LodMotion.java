@@ -14,6 +14,7 @@ final class LodMotion {
     private final Vector3d fromCenter = new Vector3d();
     private final Quaternionf fromRotation = new Quaternionf();
     private LodPose target;
+    private int moves;
     private long startMillis;
     private long durationMillis = MIN_MILLIS;
 
@@ -35,6 +36,17 @@ final class LodMotion {
         durationMillis = sinceLast > MAX_MILLIS ? MIN_MILLIS : Math.max(sinceLast, MIN_MILLIS);
         startMillis = nowMillis;
         target = pose;
+        moves++;
+    }
+
+    /** Goes up with every movement. */
+    int moves() {
+        return moves;
+    }
+
+    /** Returns how long ago the last movement started. Huge if there never was any. */
+    long millisSinceMove(long nowMillis) {
+        return moves == 0 ? Long.MAX_VALUE : nowMillis - startMillis;
     }
 
     Vector3d center(long nowMillis) {

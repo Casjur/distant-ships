@@ -33,7 +33,7 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 **Client**
 
 - Later: saves models on disk, so rejoining does not download them again.
-- Draws each model as one mesh and smooths its movement between updates.
+- Draws each moving model as one mesh and smooths its movement between updates. Combines models that stand still.
 - Hides the model while Sable shows the real sub-level.
 
 ## The model
@@ -146,8 +146,21 @@ So 10,000 is acceptable, but more is not. To do:
 - Save only what changed, instead of everything at once.
 - Keep unloaded sub-levels in a grid by position. They do not move, so unlike the quadtree above, it does not have to be
   rebuilt all the time.
-- Draw many small models at once on the client. 3,000 visible models lower the frame rate from 1,148 to 53, or to 17
-  with Complementary, because each one is drawn separately.
+
+On the client, drawing each model separately is slow. Models that stand still are therefore combined into one mesh for
+each region of 512 x 512 blocks:
+
+- A model that has never moved is combined right away. One that has moved has to stand still for a minute first.
+- When a model starts to move, is removed, gets close enough for textures or is shown by Sable, its part of the mesh is
+  skipped in the same frame. The mesh is made again in the background, at most once per second for each region.
+- Models with more than 2,000 rectangles are drawn separately, because there is little to win.
+
+| 3,000 small models in view | Separate | Combined |
+|---|---|---|
+| No shaders | 53 frames per second | 593 |
+| Complementary Unbound | 17 frames per second | 306 |
+
+Many models that move at the same time are still drawn separately.
 
 ## Moving parts
 

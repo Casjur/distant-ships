@@ -1,5 +1,6 @@
 package io.github.casjur.distantships.client;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -9,6 +10,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.casjur.distantships.model.LodQuad;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
@@ -52,7 +54,7 @@ final class LodMesh implements AutoCloseable {
 
     private static final float NO_FOG = 1.0e9f;
 
-    private final VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+    private final PartialVertexBuffer buffer = new PartialVertexBuffer();
 
     /** Makes a mesh on the graphics card, and frees the data. */
     LodMesh(Data data) {
@@ -89,7 +91,7 @@ final class LodMesh implements AutoCloseable {
 
         @Nullable
         static Data of(List<LodQuad> quads) {
-            return of(builder -> quads.forEach(quad -> addQuad(builder, quad)));
+            return of(builder -> addQuads(builder, quads, new Matrix4f(), new Quaternionf()));
         }
 
         @Override
@@ -100,37 +102,46 @@ final class LodMesh implements AutoCloseable {
         }
     }
 
-    private static void addQuad(BufferBuilder builder, LodQuad quad) {
-        // Corners must be counter-clockwise when seen from outside, or the quad is invisible.
-        if (quad.face().getAxisDirection() == Direction.AxisDirection.POSITIVE) {
-            addCorner(builder, quad, 0, 0);
-            addCorner(builder, quad, 1, 0);
-            addCorner(builder, quad, 1, 1);
-            addCorner(builder, quad, 0, 1);
-        } else {
-            addCorner(builder, quad, 0, 0);
-            addCorner(builder, quad, 0, 1);
-            addCorner(builder, quad, 1, 1);
-            addCorner(builder, quad, 1, 0);
+    /**
+     * @param transform from the cells of the model to the coordinates of the mesh
+     * @param rotation  the rotation in that transform
+     */
+    static void addQuads(BufferBuilder builder, List<LodQuad> quads, Matrix4f transform, Quaternionfc rotation) {
+        Vector3f[] normals = new Vector3f[Direction.values().length];
+        for (Direction face : Direction.values()) {
+            normals[face.ordinal()] = rotation.transform(face.step());
+        }
+        for (LodQuad quad : quads) {
+            addQuad(builder, quad, transform, normals[quad.face().ordinal()]);
         }
     }
 
+    private static void addQuad(BufferBuilder builder, LodQuad quad, Matrix4f transform, Vector3f normal) {
+        // Corners must be counter-clockwise when seen from outside, or the quad is invisible.
+        boolean isPositive = quad.face().getAxisDirection() == Direction.AxisDirection.POSITIVE;
+        addCorner(builder, quad, 0, 0, transform, normal);
+        addCorner(builder, quad, isPositive ? 1 : 0, isPositive ? 0 : 1, transform, normal);
+        addCorner(builder, quad, 1, 1, transform, normal);
+        addCorner(builder, quad, isPositive ? 0 : 1, isPositive ? 1 : 0, transform, normal);
+    }
+
     /** @param u 0 for the start of the width of the quad, 1 for the end */
-    private static void addCorner(BufferBuilder builder, LodQuad quad, int u, int v) {
+    private static void addCorner(
+            BufferBuilder builder, LodQuad quad, int u, int v, Matrix4f transform, Vector3f normal) {
         Direction face = quad.face();
         int outside = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
         int width = u * quad.width();
         int height = v * quad.height();
         switch (face.getAxis()) {
-            case X -> builder.addVertex(quad.x() + outside, quad.y() + width, quad.z() + height);
-            case Y -> builder.addVertex(quad.x() + height, quad.y() + outside, quad.z() + width);
-            case Z -> builder.addVertex(quad.x() + width, quad.y() + height, quad.z() + outside);
+            case X -> builder.addVertex(transform, quad.x() + outside, quad.y() + width, quad.z() + height);
+            case Y -> builder.addVertex(transform, quad.x() + height, quad.y() + outside, quad.z() + width);
+            case Z -> builder.addVertex(transform, quad.x() + width, quad.y() + height, quad.z() + outside);
         }
         builder.setColor(FastColor.ARGB32.opaque(quad.color()))
                 .setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)
                 .setLight(LightTexture.pack(quad.blockLight(), quad.skyLight()))
-                .setNormal(face.getStepX(), face.getStepY(), face.getStepZ());
+                .setNormal(normal.x, normal.y, normal.z);
     }
 
     static void drawAll(List<LodDraw> draws, Matrix4f projection) {
@@ -154,7 +165,7 @@ final class LodMesh implements AutoCloseable {
             Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).setFilter(false, true);
         }
 
-        draws.forEach(draw -> draw.mesh().draw(draw.transform(), projection, draw.rotation()));
+        draws.forEach(draw -> draw.mesh().draw(draw, projection));
 
         VertexBuffer.unbind();
         kind.renderType.clearRenderState();
@@ -167,17 +178,64 @@ final class LodMesh implements AutoCloseable {
         }
     }
 
-    private void draw(Matrix4f transform, Matrix4f projection, Quaternionfc rotation) {
+    private void draw(LodDraw draw, Matrix4f projection) {
         // Minecraft's shader does not rotate the sides of the model, so rotate the light the other way instead.
-        Quaternionf toModel = rotation.conjugate(new Quaternionf());
+        Quaternionf toModel = draw.rotation().conjugate(new Quaternionf());
         RenderSystem.setShaderLights(
                 toModel.transform(LIGHT_0, new Vector3f()), toModel.transform(LIGHT_1, new Vector3f()));
         buffer.bind();
-        buffer.drawWithShader(transform, projection, RenderSystem.getShader());
+        buffer.ranges = draw.ranges();
+        buffer.drawWithShader(draw.transform(), projection, RenderSystem.getShader());
     }
 
     @Override
     public void close() {
         buffer.close();
+    }
+
+    /** The quads of a mesh to draw. */
+    static final class Ranges {
+        private final IntArrayList starts = new IntArrayList();
+        private final IntArrayList counts = new IntArrayList();
+
+        void add(int firstQuad, int count) {
+            int last = starts.size() - 1;
+            if (last >= 0 && starts.getInt(last) + counts.getInt(last) == firstQuad) {
+                counts.set(last, counts.getInt(last) + count);
+            } else {
+                starts.add(firstQuad);
+                counts.add(count);
+            }
+        }
+
+        boolean isEmpty() {
+            return starts.isEmpty();
+        }
+    }
+
+    /** A vertex buffer that can draw only some of its quads. */
+    private static final class PartialVertexBuffer extends VertexBuffer {
+        private static final int INDICES_PER_QUAD = 6;
+
+        @Nullable
+        private Ranges ranges;
+
+        private PartialVertexBuffer() {
+            super(Usage.STATIC);
+        }
+
+        @Override
+        public void draw() {
+            if (ranges == null) {
+                super.draw();
+                return;
+            }
+            VertexFormat.IndexType indexType = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS).type();
+            for (int i = 0; i < ranges.starts.size(); i++) {
+                GlStateManager._drawElements(
+                        VertexFormat.Mode.QUADS.asGLMode, ranges.counts.getInt(i) * INDICES_PER_QUAD,
+                        indexType.asGLType, (long) ranges.starts.getInt(i) * INDICES_PER_QUAD * indexType.bytes);
+            }
+        }
     }
 }
