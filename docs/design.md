@@ -101,9 +101,12 @@ sub-levels that are deleted while the mod is not installed stay in the list.
 There are three messages, all from the server to the client: a new or changed model, new positions, and models to
 forget. The channel is optional, so players without the mod can still join.
 
-- Each player gets an update twice per second, and these are spread over the ticks.
-- Most sub-levels are not loaded and cannot move, so an update normally only looks at the loaded ones. A full scan is
-  done after the player moved 100 blocks, and every 30 seconds for what changed just before it was unloaded.
+- Each player gets an update twice per second. A tenth of the players gets one in each tick, so the work is spread
+  evenly.
+- Most sub-levels are not loaded, so they cannot move or change. For those that can, there is a list for each player
+  with the ones that the player has a model of. An update only looks at that list, which is made again every 5 seconds.
+  Sub-levels stay in it for 6 minutes after they are unloaded, so everyone gets their last model and position.
+- When the player has moved 100 blocks, other sub-levels may have come into view. Only then, a full scan looks for them.
 - A full scan uses a grid with cells of 512 x 512 blocks. Each cell only has sub-levels of about the same size, so it can
   be skipped if they are all too small to see from there. A grid by position alone would not help much, because players
   can see about as far as the map is large.
@@ -118,8 +121,9 @@ See [Large numbers](#large-numbers) for how long an update takes.
 
 Considered, but not worth it for now:
 
-- **A quadtree** to find nearby sub-levels. Measured with 2,000 sub-levels and 35 players, it is as fast as looking at
-  all of them (11 microseconds per player), because it has to be kept up to date when sub-levels move.
+- **A quadtree** instead of the grid. With a crowded spawn and 12 communities, finding what is near takes about a quarter
+  of a full scan. The grid only spends a tenth of that on going through its cells, and most sub-levels it finds are
+  really in range. So even a perfect search would make a full scan only about 10% faster.
 - **Sending only the changed blocks.** It saves a few kilobytes per minute, but the client would have to keep all
   blocks in memory, still has to make the whole mesh, and could end up with a wrong model after a missed change.
 
@@ -143,20 +147,24 @@ server, so this cannot be seen in singleplayer. Voxy has no API and its license 
 ## Large numbers
 
 AeroSMP may have thousands of sub-levels. Those smaller than 4 blocks, such as debris, are ignored, unless they are
-connected to something larger. Measured with random positions on a map of 10,000 x 10,000 blocks, 8% loaded and a third
-of those moving all the time:
+connected to something larger. Measured with 40% of them at spawn, 45% in 12 communities and 15% anywhere on a map of
+10,000 x 10,000 blocks. Spawn and four communities are loaded, which is more than half of all sub-levels:
 
-| Known sub-levels | 2,000 | 10,000 | 100,000 |
-|---|---|---|---|
-| Update for one player, twice per second | 0.01 ms | 0.07 ms | 1.2 ms |
-| The same after moving 100 blocks | 0.2 ms | 0.6 ms | 19 ms |
-| Saving all loaded ones, on the server thread | 0.3 ms | 0.4 ms | 4 ms |
-| Saving all loaded ones, on another thread | 0.2 s | 0.3 s | 0.8 s |
-| Reading everything when the server starts | 0.06 s | 0.06 s | 0.2 s |
+| Known sub-levels | 2,000 | 10,000 |
+|---|---|---|
+| Update for a player at spawn, twice per second | 0.02 ms | 0.13 ms |
+| Update for a player in a quiet corner | 0.01 ms | 0.05 ms |
+| Full scan at spawn, after moving 100 blocks | 0.2 ms | 1.1 ms |
+| Saving, on the server thread | 0.3 ms | 0.4 ms |
+| Saving, on another thread | 0.2 s | 0.3 s |
+| Reading everything when the server starts | 0.06 s | 0.06 s |
 
-Each known sub-level takes about 1 KB of memory. So 10,000 is no problem. With 100,000, players who fly around would cost
-too much. The time then goes to checking the tens of thousands of models that the player already has, so sending fewer
-models would help more than finding them faster.
+Each known sub-level takes about 1 KB of memory. So 10,000 is no problem. With 100,000, a full scan takes about 19 ms,
+which is too much with many players who fly around. Most of that goes to checking the models that the player already
+has, so sending fewer models would help more than finding them faster.
+
+`testworld/README.md` describes a world with a crowded spawn, communities and moving ships, to see all of this in the
+game.
 
 On the client, drawing each model separately is slow. Models that stand still are therefore combined into one mesh for
 each region of 512 x 512 blocks:

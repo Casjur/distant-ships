@@ -1,0 +1,29 @@
+# Test world
+
+An ocean with about 500 ships, to look at the models in different situations: a crowded spawn, communities of different
+sizes, ships far away from everyone, and six that fly in circles. There is no gravity, so ships stay where they are.
+
+These commands bring you to a good place to look. They need cheats.
+
+| Command | Place |
+|---|---|
+| `/function testworld:spawn` | In the middle of the crowded spawn |
+| `/function testworld:spawn_far` | Spawn from 900 blocks away |
+| `/function testworld:spawn_night` | Spawn at night, from 500 blocks away |
+| `/function testworld:community` | A community |
+| `/function testworld:community_far` | The same community from 600 blocks away |
+| `/function testworld:remote` | Far away from everyone, where all ships in view are models |
+| `/function testworld:moving` | Ships that fly in circles, also when nobody is near |
+| `/function testworld:overview` | High above the world |
+
+`/distantships status` shows how many ships the server knows, and how many are loaded.
+
+## Making it again
+
+1. Copy `server.properties` to `run/server`, and `datapacks` to `run/server/world`. The world must not exist yet.
+2. Optional: save a large ship with a structure block, and put the file in
+   `run/server/world/generated/distantships/structures/large_ship.nbt`. Without it, all ships are simple ones.
+3. Start the server from the IDE or with `./gradlew runServer`, and run `testworld` in its console.
+4. Wait for "The test world is finished" and half a minute more, then run `stop`.
+5. Copy `run/server/world` to the `saves` folder of the game. Turn on cheats with "Open to LAN", or set `allowCommands`
+   to 1 in `level.dat`.
