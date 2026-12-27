@@ -101,9 +101,10 @@ neoForge {
             programArgument '--nogui'
         }
 
-        // Runs all game tests, then exits.
+        // Runs all game tests, then exits. Has its own folder, so it also works while the game is open.
         gameTestServer {
             type = 'gameTestServer'
+            gameDirectory = file('build/gametest')
         }
 
         configureEach {
@@ -129,7 +130,7 @@ dependencies {
 
 // The game exits normally even when mods fail to load, so check that the tests really ran and passed.
 tasks.named('runGameTestServer') {
-    var gameLog = file('run/logs/latest.log')
+    var gameLog = file('build/gametest/logs/latest.log')
     doLast {
         if (!gameLog.text.contains('required tests passed')) {
             throw new GradleException("The game tests did not pass, see ${gameLog}")
