@@ -14,8 +14,8 @@ import net.minecraft.world.level.material.MapColor;
 
 /** Turns blocks into a {@link LodModel}. Safe to use on any thread. */
 public final class LodModelBuilder {
-    /** Anything longer than this many blocks gets larger cells. */
-    private static final int MAX_CELLS_PER_SIDE = 64;
+    /** Anything with a larger bounding box than this many blocks gets larger cells. */
+    private static final long MAX_CELLS = 2_000_000;
 
     private static final Direction[] DIRECTIONS = Direction.values();
 
@@ -33,7 +33,7 @@ public final class LodModelBuilder {
         int blocksX = blocks.max().getX() - blocks.min().getX() + 1;
         int blocksY = blocks.max().getY() - blocks.min().getY() + 1;
         int blocksZ = blocks.max().getZ() - blocks.min().getZ() + 1;
-        cellSize = cellSize(Math.max(blocksX, Math.max(blocksY, blocksZ)));
+        cellSize = cellSize(blocksX, blocksY, blocksZ);
         sizeX = Math.ceilDiv(blocksX, cellSize);
         sizeY = Math.ceilDiv(blocksY, cellSize);
         sizeZ = Math.ceilDiv(blocksZ, cellSize);
@@ -43,14 +43,16 @@ public final class LodModelBuilder {
     public static LodModel build(BlockSnapshot blocks) {
         LodModelBuilder builder = new LodModelBuilder(blocks);
         builder.fillCells();
-        builder.fillHiddenCells();
+        builder.hideCells();
+        builder.removeUnusedBlocks();
         return new LodModel(blocks.min(), builder.cellSize, builder.sizeX, builder.sizeY, builder.sizeZ,
                 List.copyOf(builder.palette), builder.cells);
     }
 
-    private static int cellSize(int longestSide) {
+    private static int cellSize(int blocksX, int blocksY, int blocksZ) {
         int size = 1;
-        while (longestSide > MAX_CELLS_PER_SIDE * size) {
+        while ((long) Math.ceilDiv(blocksX, size) * Math.ceilDiv(blocksY, size) * Math.ceilDiv(blocksZ, size)
+                > MAX_CELLS) {
             size *= 2;
         }
         return size;
@@ -112,12 +114,8 @@ public final class LodModelBuilder {
         return (short) entry;
     }
 
-    /** Fills every empty cell that the air around the model cannot reach. */
-    private void fillHiddenCells() {
-        if (palette.isEmpty()) {
-            return;
-        }
-
+    /** Hides every cell that the air around the model does not touch. */
+    private void hideCells() {
         // The search runs on a grid with one extra cell on every side, so it can go around the model.
         int width = sizeX + 2;
         int height = sizeY + 2;
@@ -149,10 +147,29 @@ public final class LodModelBuilder {
         for (int y = 0; y < sizeY; y++) {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {
-                    if (isEmpty(x, y, z) && !reached.get(LodModel.index(x + 1, y + 1, z + 1, width, depth))) {
-                        cells[LodModel.index(x, y, z, sizeX, sizeZ)] = 1;
+                    int index = LodModel.index(x + 1, y + 1, z + 1, width, depth);
+                    if (!reached.get(index) && !isTouched(reached, index, width, width * depth)) {
+                        cells[LodModel.index(x, y, z, sizeX, sizeZ)] = LodModel.HIDDEN;
                     }
                 }
+            }
+        }
+    }
+
+    private static boolean isTouched(BitSet reached, int index, int stepZ, int stepY) {
+        return reached.get(index - 1) || reached.get(index + 1)
+                || reached.get(index - stepZ) || reached.get(index + stepZ)
+                || reached.get(index - stepY) || reached.get(index + stepY);
+    }
+
+    /** Blocks that were only used by hidden cells are not needed any more. */
+    private void removeUnusedBlocks() {
+        List<BlockState> oldPalette = List.copyOf(palette);
+        palette.clear();
+        paletteIndices.clear();
+        for (int i = 0; i < cells.length; i++) {
+            if (cells[i] > LodModel.EMPTY) {
+                cells[i] = paletteEntry(oldPalette.get(cells[i] - 1));
             }
         }
     }

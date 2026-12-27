@@ -88,7 +88,7 @@ final class LodPreview {
         CompletableFuture
                 .supplyAsync(() -> {
                     LodModel model = LodModelBuilder.build(snapshot);
-                    return new Result(model, LodMesher.mesh(model));
+                    return new Result(model, LodMesher.mesh(model, BlockFaceColors::get));
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
                     if (startedIn == session && !result.quads().isEmpty()) {

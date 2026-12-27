@@ -8,17 +8,18 @@ import org.joml.Vector3d;
 /**
  * A simplified version of a group of blocks: a grid of cells that each stand for a cube of blocks.
  *
- * <p>Cells that cannot be seen from outside are filled, whether or not there are blocks in them. That
- * keeps interiors out of the mesh. The block of such a cell has no meaning.
+ * <p>Cells that cannot be seen from outside are {@link #HIDDEN}, whether or not there are blocks in them. That keeps
+ * interiors out of the mesh, and does not tell players what is inside.
  *
  * @param origin   the lowest corner of the grid, in the coordinates of Sable's plot
  * @param cellSize the width of a cell in blocks
  * @param palette  the blocks used by the cells
- * @param cells    for each cell, 0 if it is empty and otherwise its index in the palette plus one
+ * @param cells    for each cell, {@link #EMPTY}, {@link #HIDDEN} or the index of its block in the palette plus one
  */
 public record LodModel(
         BlockPos origin, int cellSize, int sizeX, int sizeY, int sizeZ, List<BlockState> palette, short[] cells) {
     public static final short EMPTY = 0;
+    public static final short HIDDEN = -1;
 
     /** Returns the cell at a position in the grid. Everything outside the grid is empty. */
     public short cell(int x, int y, int z) {
@@ -28,7 +29,7 @@ public record LodModel(
         return cells[index(x, y, z, sizeX, sizeZ)];
     }
 
-    /** Returns the block of a cell that is not empty. */
+    /** Returns the block of a cell that is not empty or hidden. */
     public BlockState block(short cell) {
         return palette.get(cell - 1);
     }
@@ -36,6 +37,47 @@ public record LodModel(
     /** Returns the middle of the grid, in the coordinates of Sable's plot. */
     public Vector3d center() {
         return new Vector3d(sizeX, sizeY, sizeZ).mul(cellSize / 2.0).add(origin.getX(), origin.getY(), origin.getZ());
+    }
+
+    /** Returns the same model with cells that are twice as wide. */
+    public LodModel coarser() {
+        int newX = Math.ceilDiv(sizeX, 2);
+        int newY = Math.ceilDiv(sizeY, 2);
+        int newZ = Math.ceilDiv(sizeZ, 2);
+        short[] newCells = new short[newX * newY * newZ];
+        short[] group = new short[8];
+        for (int y = 0; y < newY; y++) {
+            for (int z = 0; z < newZ; z++) {
+                for (int x = 0; x < newX; x++) {
+                    for (int i = 0; i < group.length; i++) {
+                        group[i] = cell(2 * x + (i & 1), 2 * y + (i >> 1 & 1), 2 * z + (i >> 2));
+                    }
+                    newCells[index(x, y, z, newX, newZ)] = combine(group);
+                }
+            }
+        }
+        return new LodModel(origin, cellSize * 2, newX, newY, newZ, palette, newCells);
+    }
+
+    /** Returns the most common block. Only gives an empty or hidden cell if there are no blocks. */
+    private static short combine(short[] group) {
+        short best = EMPTY;
+        int bestCount = 0;
+        for (short cell : group) {
+            if (cell == HIDDEN && best == EMPTY) {
+                best = HIDDEN;
+            } else if (cell > EMPTY) {
+                int count = 0;
+                for (short other : group) {
+                    count += other == cell ? 1 : 0;
+                }
+                if (count > bestCount) {
+                    best = cell;
+                    bestCount = count;
+                }
+            }
+        }
+        return best;
     }
 
     static int index(int x, int y, int z, int sizeX, int sizeZ) {

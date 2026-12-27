@@ -4,10 +4,8 @@ import dev.ryanhcode.sable.api.sublevel.ClientSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import io.github.casjur.distantships.DistantShips;
-import io.github.casjur.distantships.model.LodMesher;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelCodec;
-import io.github.casjur.distantships.model.LodQuad;
 import io.github.casjur.distantships.network.LodModelPayload;
 import io.github.casjur.distantships.network.LodPayloads;
 import io.github.casjur.distantships.network.LodPose;
@@ -65,12 +63,12 @@ final class DistantModels {
         CompletableFuture
                 .supplyAsync(() -> {
                     LodModel model = decode(bytes, blocks);
-                    return new Result(model, LodMesher.mesh(model));
+                    return new Result(model, LodLevel.of(model));
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
                     // The model may have been removed in the meantime.
                     if (MODELS.containsValue(target)) {
-                        target.finishModel(request, result.model(), result.quads());
+                        target.finishModel(request, result.model(), result.levels());
                     }
                 }, Minecraft.getInstance())
                 .exceptionally(error -> {
@@ -138,5 +136,5 @@ final class DistantModels {
                 && subLevel.isFinalized();
     }
 
-    private record Result(LodModel model, List<LodQuad> quads) {}
+    private record Result(LodModel model, List<LodLevel> levels) {}
 }

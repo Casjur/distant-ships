@@ -25,8 +25,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * bytes.
  */
 public final class LodModelCodec {
-    /** Far more than a real model needs, and less than Minecraft allows in one message. */
-    public static final int MAX_BYTES = 512 * 1024;
+    /** Models of more bytes than this are not sent. Use {@link LodModel#coarser} for those. */
+    public static final int MAX_BYTES = 256 * 1024;
 
     /** Far more than a real model needs. Protects against damaged data that unpacks to something huge. */
     private static final long MAX_UNPACKED_BYTES = 16 * 1024 * 1024;
@@ -52,9 +52,6 @@ public final class LodModelCodec {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        if (bytes.size() > MAX_BYTES) {
-            throw new IllegalStateException("The model is too large: " + bytes.size() + " bytes");
-        }
         return bytes.toByteArray();
     }
 
@@ -75,7 +72,7 @@ public final class LodModelCodec {
             throw new IOException("The size of the model does not match its cells");
         }
         for (short cell : cells) {
-            if (cell < 0 || cell > palette.size()) {
+            if (cell < LodModel.HIDDEN || cell > palette.size()) {
                 throw new IOException("The model has a cell without a block");
             }
         }

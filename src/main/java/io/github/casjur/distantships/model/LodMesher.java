@@ -3,9 +3,8 @@ package io.github.casjur.distantships.model;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** Covers the outside of a {@link LodModel} with as few rectangles as is practical. Safe to use on any thread. */
 public final class LodMesher {
@@ -13,16 +12,22 @@ public final class LodMesher {
 
     private LodMesher() {}
 
-    public static List<LodQuad> mesh(LodModel model) {
+    @FunctionalInterface
+    public interface FaceColors {
+        int get(BlockState state, Direction face);
+    }
+
+    /** @param colors gives the colour of each side of a block, as 0xRRGGBB */
+    public static List<LodQuad> mesh(LodModel model, FaceColors colors) {
         List<LodQuad> quads = new ArrayList<>();
         for (Direction face : Direction.values()) {
-            meshFace(model, face, quads);
+            meshFace(model, face, colors, quads);
         }
         return quads;
     }
 
     /** Handles all faces in one direction, one layer of cells at a time. */
-    private static void meshFace(LodModel model, Direction face, List<LodQuad> quads) {
+    private static void meshFace(LodModel model, Direction face, FaceColors faceColors, List<LodQuad> quads) {
         int[] size = {model.sizeX(), model.sizeY(), model.sizeZ()};
         int axis = face.getAxis().ordinal();
         int widthAxis = (axis + 1) % 3;
@@ -35,20 +40,20 @@ public final class LodMesher {
                 for (int u = 0; u < size[widthAxis]; u++) {
                     pos[widthAxis] = u;
                     pos[heightAxis] = v;
-                    colors[v * size[widthAxis] + u] = faceColor(model, face, pos);
+                    colors[v * size[widthAxis] + u] = faceColor(model, face, faceColors, pos);
                 }
             }
             mergeLayer(face, layer, colors, size[widthAxis], size[heightAxis], quads);
         }
     }
 
-    private static int faceColor(LodModel model, Direction face, int[] pos) {
+    private static int faceColor(LodModel model, Direction face, FaceColors faceColors, int[] pos) {
         short cell = model.cell(pos[0], pos[1], pos[2]);
         short neighbor = model.cell(pos[0] + face.getStepX(), pos[1] + face.getStepY(), pos[2] + face.getStepZ());
         if (cell == LodModel.EMPTY || neighbor != LodModel.EMPTY) {
             return NO_FACE;
         }
-        return model.block(cell).getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col;
+        return faceColors.get(model.block(cell), face);
     }
 
     /** Merges faces of the same colour, and clears them from {@code colors}. */

@@ -1,11 +1,11 @@
 package io.github.casjur.distantships.client;
 
 import io.github.casjur.distantships.model.LodModel;
-import io.github.casjur.distantships.model.LodQuad;
 import io.github.casjur.distantships.network.LodPose;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import javax.annotation.Nullable;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -18,10 +18,9 @@ final class DistantModel implements AutoCloseable {
     private final LodMotion motion;
     /** The number of models that were received, to recognise ones that are finished too late. */
     private int modelRequests;
-    @Nullable
-    private LodMesh mesh;
+    /** Starts with the most detailed one. Empty until the model is ready. */
+    private final List<Level> levels = new ArrayList<>();
     private Vector3d halfSize = new Vector3d();
-    private int cellSize;
 
     DistantModel(UUID subLevelId, LodPose pose, long nowMillis) {
         this.subLevelId = subLevelId;
@@ -41,23 +40,29 @@ final class DistantModel implements AutoCloseable {
     }
 
     /** Sets the model, unless a newer one was received in the meantime. */
-    void finishModel(int request, LodModel model, List<LodQuad> quads) {
+    void finishModel(int request, LodModel model, List<LodLevel> newLevels) {
         if (request != modelRequests) {
             return;
         }
         close();
-        mesh = quads.isEmpty() ? null : new LodMesh(quads);
-        cellSize = model.cellSize();
-        halfSize = new Vector3d(model.sizeX(), model.sizeY(), model.sizeZ()).mul(cellSize / 2.0);
+        for (LodLevel level : newLevels) {
+            if (!level.quads().isEmpty()) {
+                levels.add(new Level(level.cellSize(), new LodMesh(level.quads())));
+            }
+        }
+        halfSize = new Vector3d(model.sizeX(), model.sizeY(), model.sizeZ()).mul(model.cellSize() / 2.0);
     }
 
     void draw(Vec3 camera, Matrix4f modelView, Matrix4f projection, Frustum frustum, float farPlane, float brightness,
             long nowMillis) {
-        if (mesh == null) {
+        if (levels.isEmpty()) {
             return;
         }
 
         Vector3d center = motion.center(nowMillis).sub(camera.x, camera.y, camera.z);
+        int screenHeight = Minecraft.getInstance().getWindow().getHeight();
+        double pixelsPerBlock = projection.m11() * screenHeight / 2 / center.length();
+        Level level = chooseLevel(pixelsPerBlock);
         double shrink = shrinkFactor(center.length(), farPlane);
         center.mul(shrink);
         double radius = halfSize.length() * shrink;
@@ -71,8 +76,18 @@ final class DistantModel implements AutoCloseable {
                 .rotate(motion.rotation(nowMillis))
                 .scale((float) shrink)
                 .translate((float) -halfSize.x, (float) -halfSize.y, (float) -halfSize.z)
-                .scale(cellSize);
-        mesh.draw(transform, projection, brightness);
+                .scale(level.cellSize);
+        level.mesh.draw(transform, projection, brightness);
+    }
+
+    /** Chooses the least detailed level that still looks good: one whose cells are one or two pixels wide. */
+    private Level chooseLevel(double pixelsPerBlock) {
+        for (Level level : levels) {
+            if (level.cellSize * pixelsPerBlock >= 1) {
+                return level;
+            }
+        }
+        return levels.getLast();
     }
 
     /**
@@ -91,9 +106,9 @@ final class DistantModel implements AutoCloseable {
 
     @Override
     public void close() {
-        if (mesh != null) {
-            mesh.close();
-            mesh = null;
-        }
+        levels.forEach(level -> level.mesh.close());
+        levels.clear();
     }
+
+    private record Level(int cellSize, LodMesh mesh) {}
 }
