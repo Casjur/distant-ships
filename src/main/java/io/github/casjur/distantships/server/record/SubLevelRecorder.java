@@ -56,7 +56,7 @@ import org.joml.Vector3dc;
  * <p>A sub-level is checked some time after its blocks change, so a player who is building does not cause a new model
  * for every block. At most one sub-level is checked per tick.
  */
-final class SubLevelRecorder implements SubLevelObserver {
+public final class SubLevelRecorder implements SubLevelObserver {
     /** How long after the first change a sub-level is checked. */
     private static final int CHANGE_DELAY_TICKS = 60 * 20;
 
@@ -115,6 +115,37 @@ final class SubLevelRecorder implements SubLevelObserver {
             store = SubLevelStore.get(level);
         }
         return store;
+    }
+
+    /**
+     * Compares everything that is known about a level with Sable, and corrects it. For when files were replaced, or
+     * something went wrong.
+     *
+     * @return the result, or null if the files of Sable are still being read
+     */
+    @Nullable
+    public static CompletableFuture<ReloadResult> reload(ServerLevel level) {
+        SubLevelRecorder recorder = RECORDERS.get(level);
+        if (recorder == null) {
+            return CompletableFuture.completedFuture(new ReloadResult(0, 0));
+        }
+        if (recorder.existing != null && !recorder.existing.isStopped()) {
+            return null;
+        }
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        // Some sub-levels that are not loaded are still in the memory of Sable.
+        container.getHoldingChunkMap().saveAll();
+        for (ServerSubLevel subLevel : container.getAllSubLevels()) {
+            KnownSubLevel known = recorder.store().find(subLevel.getUniqueId());
+            if (known != null) {
+                known.forgetFingerprint();
+            }
+            recorder.outdated.add(subLevel);
+            recorder.toCheck.add(subLevel);
+        }
+        recorder.existing = ExistingSubLevels.reload(level, recorder.store(),
+                container.getAllSubLevels().stream().map(SubLevel::getUniqueId).toList());
+        return recorder.existing.result();
     }
 
     @EventBusSubscriber(modid = DistantShips.MODID)

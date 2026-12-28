@@ -201,8 +201,9 @@ public final class SubLevelStore {
         return subLevel;
     }
 
-    /** Adds a sub-level that was never loaded since this mod was installed. */
+    /** Adds or replaces a sub-level that was found in the files of Sable. */
     void addExisting(SavedSubLevel saved) {
+        forget(saved.id());
         String file = fileAt(saved.pose().position());
         KnownSubLevel subLevel = add(file, saved);
         changedFiles.add(file);

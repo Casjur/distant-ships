@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.companion.math.Pose3dc;
 import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPose;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
@@ -170,6 +171,11 @@ public final class KnownSubLevel {
         return fingerprint;
     }
 
+    /** Makes sure that there is a new model after the next check, even if the blocks are the same. */
+    void forgetFingerprint() {
+        fingerprint = 0;
+    }
+
     /** Everything that players can be told about it at this moment. */
     SubLevelState state() {
         return new SubLevelState(
@@ -239,6 +245,12 @@ public final class KnownSubLevel {
         sentPose.set(pose);
         networkPose = new LodPose(
                 networkId, pose.transformPosition(modelCenter, new Vector3d()), new Quaternionf(pose.orientation()));
+    }
+
+    /** Whether players would not see a difference. */
+    boolean isSame(SavedSubLevel saved) {
+        return Arrays.equals(model, saved.model()) && group.equals(saved.group())
+                && pose.withinTolerance(saved.pose(), MIN_MOVEMENT, MIN_ROTATION);
     }
 
     SavedSubLevel toSaved() {

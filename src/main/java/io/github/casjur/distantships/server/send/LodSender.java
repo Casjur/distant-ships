@@ -26,7 +26,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** Starts a round of a {@link LevelSender} for each level twice per second, and passes on what players ask for. */
 @EventBusSubscriber(modid = DistantShips.MODID)
-final class LodSender {
+public final class LodSender {
     private static final Map<ServerLevel, LevelSender> SENDERS = new HashMap<>();
     private static final Map<UUID, LevelView> VIEWS = new ConcurrentHashMap<>();
 
@@ -69,6 +69,11 @@ final class LodSender {
     /** Starts over with a player. Has to be called when it is not certain what they were told. */
     static void forget(ServerPlayer player) {
         VIEWS.remove(player.getUUID());
+    }
+
+    /** Sends everything to everyone again. Players still have most models on their disk. */
+    public static void startOver() {
+        VIEWS.clear();
     }
 
     /** Someone can come back before the next round, which would not notice that they were away. */
