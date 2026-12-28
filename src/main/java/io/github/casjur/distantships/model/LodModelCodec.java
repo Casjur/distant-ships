@@ -91,7 +91,8 @@ public final class LodModelCodec {
         ByteBuffer.wrap(cellBytes).asShortBuffer().get(cells);
 
         int[] size = tag.getIntArray("size");
-        if (size.length != 3 || (long) size[0] * size[1] * size[2] != cells.length) {
+        if (size.length != 3 || size[0] <= 0 || size[1] <= 0 || size[2] <= 0 || tag.getInt("cell_size") <= 0
+                || (long) size[0] * size[1] * size[2] != cells.length) {
             throw new IOException("The size of the model does not match its cells");
         }
         for (short cell : cells) {
