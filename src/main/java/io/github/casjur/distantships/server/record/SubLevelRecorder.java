@@ -60,6 +60,15 @@ final class SubLevelRecorder implements SubLevelObserver {
     /** How long after the first change a sub-level is checked. */
     private static final int CHANGE_DELAY_TICKS = 60 * 20;
 
+    /**
+     * The same after it was split or joined with another one, because a part is shown twice or not at all until then.
+     * Not at once, because a sub-level that is falling apart can split many times.
+     */
+    private static final int SPLIT_DELAY_TICKS = 5 * 20;
+
+    /** Copies of blocks take memory, so wait if this many models are not finished. */
+    private static final int MAX_PENDING_MODELS = 20;
+
     /** Some changes do not cause an event, so once in a while all loaded sub-levels are checked. */
     private static final int TICKS_BETWEEN_ROUNDS = 10 * 60 * 20;
 
@@ -87,6 +96,8 @@ final class SubLevelRecorder implements SubLevelObserver {
     private final Set<ServerSubLevel> outdated = new HashSet<>();
     /** The changed sub-levels with the tick in which to check them, earliest first. */
     private final Map<ServerSubLevel, Integer> changed = new LinkedHashMap<>();
+    /** The same for those that have to be checked sooner. */
+    private final Map<ServerSubLevel, Integer> split = new LinkedHashMap<>();
     private final Set<PendingModel> pending = new LinkedHashSet<>();
     private int ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
     @Nullable
@@ -203,7 +214,16 @@ final class SubLevelRecorder implements SubLevelObserver {
         long start = System.nanoTime();
         toCheck.remove((ServerSubLevel) subLevel);
         changed.remove((ServerSubLevel) subLevel);
+        split.remove((ServerSubLevel) subLevel);
         if (reason == SubLevelRemovalReason.REMOVED) {
+            KnownSubLevel known = store().find(subLevel.getUniqueId());
+            if (known != null && known.hasGroupSize()) {
+                // Its blocks may be in another one now.
+                Vector3dc center = subLevel.logicalPose().position();
+                double size = known.groupSize();
+                checkAroundSoon(new BoundingBox3d(center.x() - size, center.y() - size, center.z() - size,
+                        center.x() + size, center.y() + size, center.z() + size), false);
+            }
             store().forget(subLevel.getUniqueId());
         } else if (store().find(subLevel.getUniqueId()) != null || !isTooSmall(size(subLevel))) {
             KnownSubLevel last = store().find(subLevel.getUniqueId());
@@ -218,6 +238,8 @@ final class SubLevelRecorder implements SubLevelObserver {
                 known.setGroup(known.group(), size(subLevel));
             }
             if (known != null) {
+                // It can be teleported just before this.
+                known.setPose(subLevel.logicalPose());
                 known.setReach(findReach((ServerSubLevel) subLevel));
             }
             store().onUnloaded(subLevel.getUniqueId());
@@ -230,11 +252,8 @@ final class SubLevelRecorder implements SubLevelObserver {
     public void tick(SubLevelContainer container) {
         long start = System.nanoTime();
         int now = level.getServer().getTickCount();
-        while (!changed.isEmpty() && changed.values().iterator().next() <= now) {
-            ServerSubLevel subLevel = changed.keySet().iterator().next();
-            changed.remove(subLevel);
-            toCheck.add(subLevel);
-        }
+        takeDue(changed, now);
+        takeDue(split, now);
         if (--ticksUntilNextRound == 0) {
             List<ServerSubLevel> all = ((ServerSubLevelContainer) container).getAllSubLevels();
             toCheck.addAll(all);
@@ -251,7 +270,7 @@ final class SubLevelRecorder implements SubLevelObserver {
         }
         missing.checkNext(now);
 
-        if (!toCheck.isEmpty()) {
+        if (!toCheck.isEmpty() && pending.size() < MAX_PENDING_MODELS) {
             ServerSubLevel next = toCheck.iterator().next();
             toCheck.remove(next);
             if (!next.isRemoved()) {
@@ -259,6 +278,31 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
         }
         ServerCost.addSince(start);
+    }
+
+    private void takeDue(Map<ServerSubLevel, Integer> waiting, int now) {
+        while (!waiting.isEmpty() && waiting.values().iterator().next() <= now) {
+            ServerSubLevel subLevel = waiting.keySet().iterator().next();
+            waiting.remove(subLevel);
+            toCheck.add(subLevel);
+        }
+    }
+
+    /**
+     * Looks soon at the sub-levels that a new one can be split from, or that a deleted one can be joined with. Sable
+     * does not tell which ones those are.
+     *
+     * @param all whether to include those without known changes
+     */
+    private void checkAroundSoon(BoundingBox3dc bounds, boolean all) {
+        for (SubLevel other : SubLevelContainer.getContainer(level).queryIntersecting(bounds)) {
+            ServerSubLevel subLevel = (ServerSubLevel) other;
+            KnownSubLevel known = store().find(subLevel.getUniqueId());
+            if (known != null && !subLevel.isRemoved() && (all || known.isOutdated())) {
+                outdated.add(subLevel);
+                split.putIfAbsent(subLevel, level.getServer().getTickCount() + SPLIT_DELAY_TICKS);
+            }
+        }
     }
 
     /** See {@link KnownSubLevel#reach}. Sable already keeps an unloaded sub-level when it tells that it is removed. */
@@ -288,6 +332,9 @@ final class SubLevelRecorder implements SubLevelObserver {
         if (isTooSmall(size)) {
             store().forget(subLevel.getUniqueId());
         } else {
+            if (known == null) {
+                checkAroundSoon(new BoundingBox3d(subLevel.boundingBox()).expand(1), true);
+            }
             if (known == null || known.model() == null || isOutdated || !watchParts(subLevel, known)) {
                 record(subLevel);
             }

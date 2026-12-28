@@ -16,7 +16,7 @@ public final class TestSubLevels {
         return assemble(helper, 5);
     }
 
-    static ServerSubLevel assemble(GameTestHelper helper, int length) {
+    public static ServerSubLevel assemble(GameTestHelper helper, int length) {
         BlockPos start = helper.absolutePos(new BlockPos(0, 2, 0));
         BlockPos end = start.offset(length - 1, 0, 1);
         List<BlockPos> blocks = BlockPos.betweenClosedStream(start, end).map(BlockPos::immutable).toList();
