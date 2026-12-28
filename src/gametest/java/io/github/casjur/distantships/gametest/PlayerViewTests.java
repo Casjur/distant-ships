@@ -258,7 +258,7 @@ public class PlayerViewTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = "empty")
+    @GameTest(template = "empty", timeoutTicks = 300)
     public static void requestedModelsAreSpreadOverTime(GameTestHelper helper) {
         List<ServerSubLevel> subLevels = Stream.generate(() -> TestSubLevels.assemble(helper)).limit(3).toList();
         List<UUID> ids = subLevels.stream().map(ServerSubLevel::getUniqueId).toList();

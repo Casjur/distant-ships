@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.ints.IntSets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.DoubleUnaryOperator;
 import javax.annotation.Nullable;
 import net.minecraft.world.phys.Vec3;
@@ -24,10 +25,16 @@ public final class SubLevelIndex {
     private final SubLevelGrid grid = new SubLevelGrid();
     private IntSet active = IntSets.EMPTY_SET;
     private int removals;
+    /** What got a new model in the last call of {@link #apply}. */
+    private final List<SubLevelState> newModels = new ArrayList<>();
 
     public void apply(SubLevelChanges changes) {
+        newModels.clear();
         for (SubLevelState state : changes.changed()) {
-            states.put(state.networkId(), state);
+            SubLevelState last = states.put(state.networkId(), state);
+            if (last == null || !Objects.equals(last.modelHash(), state.modelHash())) {
+                newModels.add(state);
+            }
             grid.update(state);
         }
         changes.removed().forEach(this::remove);
@@ -67,6 +74,11 @@ public final class SubLevelIndex {
             }
         });
         return found;
+    }
+
+    /** The sub-levels that are new or have a different model since the last round. */
+    List<SubLevelState> newModels() {
+        return newModels;
     }
 
     /** See {@link SubLevelGrid#findNear}. */

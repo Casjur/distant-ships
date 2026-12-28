@@ -260,7 +260,8 @@ final class ExistingSubLevels {
             List<BoundingBox3d> parts = group.stream().distinct().filter(bounds::containsKey).map(bounds::get).toList();
             double groupSize = parts.size() == 1 ? 0 : SubLevelRecorder.size(parts);
             try {
-                SavedSubLevel subLevel = makeModel(tag, id, group.stream().min(UUID::compareTo).orElseThrow(), groupSize);
+                SavedSubLevel subLevel = makeModel(
+                        tag, id, group.stream().min(UUID::compareTo).orElseThrow(), groupSize);
                 if (subLevel != null) {
                     subLevels.add(subLevel);
                 }

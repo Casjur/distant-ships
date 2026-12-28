@@ -76,6 +76,11 @@ public class ChangingTests {
                             "The old part still has the model of the whole");
                 })
                 .thenExecute(() -> {
+                    // Otherwise, someone far away sees the whole and a part of it at the same time.
+                    int ticksBetween = Math.abs(store.find(subLevel.getUniqueId()).lastModelTick()
+                            - store.find(other.get().getUniqueId()).lastModelTick());
+                    helper.assertTrue(
+                            ticksBetween < 5, "The parts changed " + ticksBetween + " ticks after each other");
                     container.removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
                     container.removeSubLevel(other.get(), SubLevelRemovalReason.REMOVED);
                 })

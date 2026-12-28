@@ -42,6 +42,8 @@ public final class KnownSubLevel {
     private List<Double> partSizes = List.of();
     /** The number of times that a new model was started, to recognise models that are finished too late. */
     private int modelRequests;
+    /** The tick in which the last model was started. */
+    private int lastModelTick;
     /** Identifies the blocks that the model was made from, or 0 if that is not known. */
     private long fingerprint;
 
@@ -182,8 +184,13 @@ public final class KnownSubLevel {
                 id, group, groupSize, networkPose, model, modelHash, modelRadius, partMotions, partSizes);
     }
 
-    int requestModel() {
+    int requestModel(int tick) {
+        lastModelTick = tick;
         return ++modelRequests;
+    }
+
+    int lastModelTick() {
+        return lastModelTick;
     }
 
     boolean isLastRequest(int request) {

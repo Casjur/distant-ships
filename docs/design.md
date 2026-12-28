@@ -93,13 +93,16 @@ world. `SubLevelRecorder` keeps it up to date:
   new model for every block. For other blocks in the world, the event costs about 20 ns.
 - A sub-level that loads is checked after a minute as well, because its moving parts appear later than its blocks. That
   does not copy the blocks if they are the same as in the last model. A new one is also checked right away.
-- When a new one appears that touches others, or one is deleted next to others that changed, those are checked after 5
-  seconds. Otherwise, a part that broke off is shown twice, or a part that was added is missing. Sable does not tell
-  which ones belong together, so this looks at their positions.
+- When a new one appears that touches others, all of them are checked together after a second. Otherwise, a part that
+  broke off is shown twice for a while. The same happens when one is deleted next to others that changed, because it can
+  be a part of them now. Sable does not tell which ones belong together, so this looks at their positions. While
+  something is falling apart, this is done at most once per 5 seconds.
+- Sub-levels smaller than `min_size` are ignored, such as debris. Their own longest side counts, however they are turned,
+  or the size of everything they are connected to. That is also checked when they unload, because debris can lose blocks.
 - All loaded sub-levels are also checked every 10 minutes, for the few changes without an event.
 - At most one sub-level is checked per tick, and none while 20 models still have to be made, so a machine that keeps
-  making or changing sub-levels cannot fill up the memory. A model is only built again if the blocks changed, and only sent again if
-  the change is visible from outside.
+  making or changing sub-levels cannot fill up the memory. A model is only built again if the blocks changed, and only
+  sent again if the change is visible from outside.
 - An unloading sub-level is checked right away if its blocks changed, because they are gone afterwards. A change without
   an event can be missed then, until the sub-level has been loaded for 10 minutes.
 - Connected sub-levels get the same group.
@@ -171,7 +174,8 @@ only sends a model that it told that player about, and only once each time, so n
   sends it. A round only starts when the last one is finished, so if the server is too busy, there are fewer updates and
   no work piles up.
 - Most sub-levels are not loaded, so they cannot move or change. For those that can, there is a list for each player
-  with the ones that the player has a model of. An update only looks at that list, which is made again every 5 seconds.
+  with the ones that the player has a model of. An update only looks at that list, which is made again every 5 seconds,
+  and at new models.
   Sub-levels stay in it for 6 minutes after they are unloaded, so everyone gets their last model and position.
 - When the player has moved 100 blocks, other sub-levels may have come into view. Only then, a full scan looks for them.
 - A full scan uses a grid with cells of 512 x 512 blocks. Each cell only has sub-levels of about the same size, so it can
@@ -331,8 +335,8 @@ What happens when something unusual happens to a sub-level, a player or the serv
 
 | Situation | What happens |
 |---|---|
-| It splits, or something is taken off | The new part gets a model at once, and the old one is replaced after 5 seconds. Beyond 1000 blocks, that takes up to 5 minutes |
-| It is added to another one | Its model disappears at once, and the other one is replaced after 5 seconds |
+| It splits, or something is taken off | All parts get their new model at about the same time, after one to five seconds. Beyond 1000 blocks, the old part can take up to 5 minutes |
+| It is added to another one | Its model disappears at once, and the other one is replaced after one to five seconds |
 | It becomes normal blocks again | Sable deletes it, so its model disappears |
 | It is connected with a rope or spring | Both keep their own model, and they get the same group when they are checked |
 | It explodes, or a machine changes it | The same as when a player changes it |

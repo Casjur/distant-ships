@@ -71,7 +71,7 @@ public final class PlayerView {
     /** Clients see a longer time without updates as standing still. */
     private static final int MAX_TICKS_BETWEEN_POSES = 40;
 
-    /** How often to look for active sub-levels that came into range, went out of range or have a new model. */
+    /** How often to look for active sub-levels that came into range, went out of range or have an old model. */
     private static final int TICKS_BETWEEN_CHECKS = 5 * 20;
 
     /** Clients do not ask for more than this between two updates. Without a limit, they could fill up the memory. */
@@ -142,6 +142,9 @@ public final class PlayerView {
                 removeOld(active.stream().map(SubLevelState::networkId).toList(), index, player, maxDistance, out);
                 findMissing(active, index, player, maxDistance);
                 findMovable(index);
+            } else {
+                // Without waiting for the next check, so parts that broke off do not appear before the rest changes.
+                findMissing(index.newModels(), index, player, maxDistance);
             }
             sendPoses(movable, index, player, isCheckDue, out);
         }

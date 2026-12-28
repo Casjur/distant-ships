@@ -68,6 +68,21 @@ public class ChangedModelTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void changeNearbyIsSentInTheNextUpdate(GameTestHelper helper) {
+        SubLevelIndex index = new SubLevelIndex();
+        PlayerView view = new PlayerView(10);
+        Vec3 player = new Vec3(500, 0, 0);
+        index.apply(changedTo(FIRST_MODEL));
+        update(view, index, player);
+        index.apply(changedTo(SECOND_MODEL));
+        helper.assertValueEqual(
+                hashes(update(view, index, player)), List.of(ModelHash.of(SECOND_MODEL)), "told in the next update");
+        index.apply(changedTo(SECOND_MODEL, 100));
+        helper.assertTrue(hashes(update(view, index, player)).isEmpty(), "The same model was sent after moving");
+        helper.succeed();
+    }
+
     /** Clients see more than two seconds without updates as standing still, whatever the settings are. */
     @GameTest(template = "empty")
     public static void farAwayMovementIsSentEveryTwoSeconds(GameTestHelper helper) {
