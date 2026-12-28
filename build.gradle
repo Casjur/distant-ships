@@ -99,6 +99,20 @@ neoForge {
             jvmArguments.addAll '-Xmx6G', '-XX:G1HeapRegionSize=16m'
         }
 
+        // The same with a shader pack, and with Voxy as well. The extra mods go in the mods folder of each, because
+        // Voxy cannot be loaded as a dependency. See testworld/README.md.
+        clientShaders {
+            client()
+            gameDirectory = file('run/shaders')
+            jvmArguments.addAll '-Xmx6G', '-XX:G1HeapRegionSize=16m'
+        }
+
+        clientVoxy {
+            client()
+            gameDirectory = file('run/voxy')
+            jvmArguments.addAll '-Xmx6G', '-XX:G1HeapRegionSize=16m'
+        }
+
         server {
             server()
             // Not the folder of the client, so both can run at the same time.
@@ -134,6 +148,8 @@ dependencies {
     localRuntime "maven.modrinth:create-aeronautics:${aeronautics_version}"
     // Sodium starts before other mods do, so it has to be on the classpath of the game itself.
     clientAdditionalRuntimeClasspath "maven.modrinth:sodium:${sodium_version}"
+    clientShadersAdditionalRuntimeClasspath "maven.modrinth:sodium:${sodium_version}"
+    clientVoxyAdditionalRuntimeClasspath "maven.modrinth:sodium:${sodium_version}"
 }
 
 // The game exits normally even when mods fail to load, so check that the tests really ran and passed.

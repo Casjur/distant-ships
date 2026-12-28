@@ -46,3 +46,18 @@ The released mod does not do this.
 4. Wait for "The test world is finished" and half a minute more, then run `stop`.
 5. Copy `run/server/world` to the `saves` folder of the game. Turn on cheats with "Open to LAN", or set `allowCommands`
    to 1 in `level.dat`.
+
+## Shaders and Voxy
+
+The run `clientShaders` is for testing with a shader pack, and `clientVoxy` with Voxy as well. Each has its own game
+folder, `run/shaders` and `run/voxy`. Put these in `mods`, a shader pack in `shaderpacks`, and the test world in `saves`:
+
+| Mod | Tested version | Needed for |
+|---|---|---|
+| [Iris](https://modrinth.com/mod/iris) | 1.8.14-beta.1 for NeoForge | Both |
+| [Voxy](https://modrinth.com/mod/voxy) | 0.2.16-beta for 1.21.11 | Voxy |
+| [Roxy](https://modrinth.com/mod/roxy), to run Voxy on NeoForge | 0.5.1 | Voxy |
+| [Forgified Fabric API](https://modrinth.com/mod/forgified-fabric-api) | 0.116.15+2.3.4, because newer ones need a newer NeoForge | Voxy |
+
+Voxy only shows terrain that was loaded before. AeroSMP has its own version of Voxy, which gets its terrain from the
+server.

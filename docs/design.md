@@ -185,8 +185,9 @@ milliseconds up to seconds. It is at the position of the real one during that ti
 Without Voxy, Minecraft's fog hides real sub-levels near the render distance. Models have no fog, so a sub-level would
 seem to fade away when coming closer. There, the model is drawn just in front of the real one instead.
 
-Not tested yet: whether Voxy's terrain hides models behind it. AeroSMP's version of Voxy gets its terrain from the
-server, so this cannot be seen in singleplayer. Voxy has no API and its license does not allow copying code.
+Known limit: with Voxy and a shader pack, models behind Voxy's terrain are drawn over it. Seen with Photon and a wall 310
+blocks away, at a render distance of 12 chunks. Without a shader pack this is not tested yet. Voxy has no API and its
+license does not allow copying code.
 
 ## Large numbers
 
