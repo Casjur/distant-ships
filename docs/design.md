@@ -292,17 +292,16 @@ models from before mods replace them, and uses those. They stand still on models
 **Single-block propellers** are not going to turn either. They are hard to see from far away, and each one would be a
 separate moving part for the server and the client.
 
-**Chests, beds, shulker boxes and banners** are drawn by code in Minecraft. `FurnitureShapes` puts the same shapes in the mesh. Their
-42 textures are added to the ones of normal blocks, so they do not need separate draw calls. That takes less than 1 MB of
-video memory. On an airship with 158 of these blocks and shafts, the mesh gets 3% larger (59,900 instead of 58,000
-rectangles), and there is no extra work on the server.
+**Chests, beds, shulker boxes and banners** are drawn by code in Minecraft. `FurnitureShapes` puts the same shapes in
+the mesh. Their 42 textures are added to the ones of normal blocks, so they do not need separate draw calls. That takes
+less than 1 MB of video memory. On an airship with 158 of these blocks and shafts, the mesh gets 3% larger (59,900
+instead of 58,000 rectangles), and there is no extra work on the server.
 
 **Copycats** keep the blocks that they imitate in their block entity. For blocks in the tag
 `distantships:imitates_blocks`, the server stores the names of those blocks with the model, and nothing else from the
-block entity. The client gives them to a new block entity, which tells the block's own model what to look like. That way, all
-shapes of Create and Copycats+ work without depending on those mods, except shafts and cogwheels.
-Reading an airship with 409 copycats takes 0.8 ms
-on the server thread, and 2.5 ms the first time.
+block entity. The client gives them to a new block entity, which tells the block's own model what to look like. That
+way, all shapes of Create and Copycats+ work without depending on those mods, except shafts and cogwheels. Reading an
+airship with 409 copycats takes 0.8 ms on the server thread, and 2.5 ms the first time.
 
 Known limits: a new material can take 10 minutes to show up, because it does not always count as a change of blocks.
 Copycats do not connect their textures the way a player may have set them.
