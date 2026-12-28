@@ -1,6 +1,8 @@
 package io.github.casjur.distantships.client;
 
 import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.client.render.LodDraw;
+import io.github.casjur.distantships.client.render.LodMesh;
 import io.github.casjur.distantships.model.LodQuad;
 import java.util.ArrayDeque;
 import java.util.ArrayList;

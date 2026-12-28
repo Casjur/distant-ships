@@ -36,6 +36,21 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 - Draws each moving model as one mesh and smooths its movement between updates. Combines models that stand still.
 - Hides the model while Sable shows the real sub-level.
 
+## Where the code is
+
+| Package | Contents |
+| --- | --- |
+| `model` | Turning blocks into a model, and a model into bytes. Used by both sides. |
+| `network` | The messages between the server and the client. |
+| `server` | The settings, the status command, and measuring the time that the server spends. |
+| `server.record` | Which sub-levels exist, their models, and saving them. |
+| `server.send` | Who gets which sub-levels, and when. |
+| `client` | The distant sub-levels that a client knows, how they move, and saving their models. |
+| `client.mesh` | Turning a model into shapes and colours. |
+| `client.render` | Drawing: meshes, depth, fog, shader packs and Voxy. |
+
+Tests are in the same packages in `src/gametest`, which is not part of the released file.
+
 ## The model
 
 A model is a grid of cells. A cell is one block wide, or larger if the bounding box of the sub-level is more than

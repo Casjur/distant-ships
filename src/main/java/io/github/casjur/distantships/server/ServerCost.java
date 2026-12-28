@@ -26,14 +26,14 @@ public final class ServerCost {
     private ServerCost() {}
 
     /** @param start the value of {@link System#nanoTime} when the work started. Only for the server thread. */
-    static void addSince(long start) {
+    public static void addSince(long start) {
         long time = System.nanoTime() - start;
         thisTick += time;
         total += time;
     }
 
     /** The same for work on other threads. */
-    static void addBackgroundSince(long start) {
+    public static void addBackgroundSince(long start) {
         BACKGROUND.add(System.nanoTime() - start);
     }
 

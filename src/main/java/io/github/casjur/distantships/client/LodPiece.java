@@ -1,5 +1,9 @@
 package io.github.casjur.distantships.client;
 
+import io.github.casjur.distantships.client.mesh.LodLevel;
+import io.github.casjur.distantships.client.render.LodBatch;
+import io.github.casjur.distantships.client.render.LodDraw;
+import io.github.casjur.distantships.client.render.LodMesh;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodQuad;
 import java.util.List;

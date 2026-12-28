@@ -1,6 +1,8 @@
 package io.github.casjur.distantships.server;
 
 import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.server.record.KnownSubLevel;
+import io.github.casjur.distantships.server.record.SubLevelStore;
 import java.util.Collection;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
