@@ -101,7 +101,8 @@ sub-levels that are deleted while the mod is not installed stay in the list.
 ## Networking
 
 The server tells clients about new or changed sub-levels, new positions, changes in how parts move, and sub-levels to
-forget. The channel is optional, so players without the mod can still join.
+forget. The channel is optional, so players without the mod can still join. That was tested with a real client, and so
+was joining a server without the mod.
 
 Models are sent separately, because most players already have them. The server only sends the hash of a model, which is
 half of its SHA-256. The client looks for it on its disk, and asks the server for the models that are not there. The server
@@ -191,6 +192,18 @@ Saving and reading were measured separately, with random positions and 8% of the
 Each known sub-level takes about 1 KB of memory. So 10,000 is no problem. With 100,000, a full scan takes about 19 ms,
 which is too much with many players who fly around. Most of that goes to checking the models that the player already
 has, so sending fewer models would help more than finding them faster.
+
+All work of the mod on the server thread was also measured together, on a Ryzen 5 3600 with 35 simulated players in the
+test world. It had 3,000 known sub-levels, of which about 350 were loaded:
+
+| Average for each tick | The mod | Everything together |
+|---|---|---|
+| All players join at once | 0.7 to 0.8 ms, at most 18 ms | 74 to 85 ms |
+| Playing | 0.40 to 0.45 ms, at most 5 ms | 32 to 38 ms |
+
+With the mod's work turned off, everything together took 34 ms, so the difference is too small to see. While playing, the
+mod sent about 1 KB per second to each player. Only 6 sub-levels moved all the time, so a server where many sub-levels
+fly at once still has to be measured.
 
 `testworld/README.md` describes a world with a crowded spawn, communities and moving ships, to see all of this in the
 game.
