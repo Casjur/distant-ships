@@ -111,7 +111,12 @@ The list is saved in `data/distantships` in the world folder, together with the 
 
 `/distantships status` shows operators what the server remembers, and how much time the mod takes.
 
-Known limit: sub-levels that are deleted while the mod is not installed stay in the list.
+### Sub-levels that do not exist any more
+
+Someone can delete the files of Sable, put back a backup, or delete a sub-level while this mod is not installed. Then
+nothing tells the mod, so `MissingSubLevels` looks for them. A sub-level is forgotten if all chunks around it are loaded,
+but Sable does not have it and is not waiting to load it, in two rounds of at least a minute. It checks one sub-level per
+tick. Until someone comes near, it stays visible.
 
 ### Sub-levels that existed before the mod
 

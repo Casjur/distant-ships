@@ -81,6 +81,8 @@ final class SubLevelRecorder implements SubLevelObserver {
     private int ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
     @Nullable
     private ExistingSubLevels existing;
+    @Nullable
+    private MissingSubLevels missing;
 
     private SubLevelRecorder(ServerLevel level) {
         this.level = level;
@@ -213,6 +215,11 @@ final class SubLevelRecorder implements SubLevelObserver {
         if (now % ServerConfig.TICKS_BETWEEN_UPDATES.get() == 0) {
             store().updatePoses();
         }
+
+        if (missing == null) {
+            missing = new MissingSubLevels(store(), (ServerSubLevelContainer) container, now);
+        }
+        missing.checkNext(now);
 
         if (!toCheck.isEmpty()) {
             ServerSubLevel next = toCheck.iterator().next();
