@@ -5,8 +5,8 @@ A NeoForge mod for Minecraft 1.21.1 that shows simplified versions of far away
 for servers where players can see far with an LOD mod like Voxy, but ships disappear long before the
 terrain does.
 
-**Status:** early development. Distant ships are visible, but without their moving parts. They work with
-shaders, but have not been tested with Voxy's terrain yet.
+**Status:** early development. Distant ships are visible, including large propellers and other moving parts.
+They work with shaders, but have not been tested on a real server or with Voxy's terrain yet.
 
 ## Goals
 
