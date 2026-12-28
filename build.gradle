@@ -94,6 +94,9 @@ neoForge {
     runs {
         client {
             client()
+            // For load tests, because this also runs the server for all simulated players. With the default of a quarter
+            // of the computer's memory, the game froze for half a second every few seconds to clean it up.
+            jvmArguments.addAll '-Xmx6G', '-XX:G1HeapRegionSize=16m'
         }
 
         server {
