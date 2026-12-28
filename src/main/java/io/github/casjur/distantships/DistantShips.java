@@ -14,6 +14,5 @@ public class DistantShips {
 
     public DistantShips(ModContainer container) {
         container.registerConfig(ModConfig.Type.SERVER, ServerConfig.SPEC);
-        LOGGER.info("Distant Ships is loading!");
     }
 }
