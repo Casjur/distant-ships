@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.SharedConstants;
 import net.minecraft.Util;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -41,7 +42,7 @@ final class LevelSender {
         }
         List<Viewer> viewers = level.players().stream()
                 .filter(player -> player.connection.hasChannel(LodSubLevelPayload.TYPE))
-                .map(player -> new Viewer(player, player.position(),
+                .map(player -> new Viewer(level, player, player.position(),
                         LodSender.viewOf(player, level)))
                 .toList();
         if (viewers.isEmpty()) {
@@ -59,8 +60,13 @@ final class LevelSender {
             index.apply(changes);
             isIndexOutdated = false;
             for (Viewer viewer : viewers) {
-                viewer.view.update(index, viewer.position, maxDistance, maxModelBytes,
-                        payload -> PacketDistributor.sendToPlayer(viewer.player, payload));
+                try {
+                    viewer.view.update(index, viewer.position, maxDistance, maxModelBytes, viewer::send);
+                } catch (RuntimeException e) {
+                    // The others still have to get their updates.
+                    DistantShips.LOGGER.error("Could not send sub-levels to {}", viewer.player, e);
+                    LodSender.forget(viewer.player);
+                }
             }
             ServerCost.addBackgroundSince(start);
         }, Util.backgroundExecutor()).exceptionally(error -> {
@@ -69,5 +75,12 @@ final class LevelSender {
         });
     }
 
-    private record Viewer(ServerPlayer player, Vec3 position, PlayerView view) {}
+    private record Viewer(ServerLevel level, ServerPlayer player, Vec3 position, LodSender.LevelView view) {
+        private void send(CustomPacketPayload payload) {
+            // They can leave the level during a round. After a respawn, the connection has another player.
+            if (player.connection.player.level() == level) {
+                PacketDistributor.sendToPlayer(player, payload);
+            }
+        }
+    }
 }

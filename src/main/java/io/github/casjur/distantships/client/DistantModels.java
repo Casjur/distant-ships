@@ -96,7 +96,7 @@ final class DistantModels {
     @SubscribeEvent
     static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
         LodPayloads.registerToClient(event, DistantModels::onSubLevel, DistantModels::onModel, DistantModels::onPoses,
-                DistantModels::onParts, DistantModels::onRemove);
+                DistantModels::onParts, DistantModels::onRemove, (payload, context) -> clear());
     }
 
     /** The server only has to send models over a real connection, so the host of a world does not need the cache. */
@@ -245,11 +245,15 @@ final class DistantModels {
     @SubscribeEvent
     static void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof ClientLevel) {
-            MODELS.values().forEach(DistantModel::close);
-            MODELS.clear();
-            REQUESTS.clear();
-            STILL_MODELS.clear();
+            clear();
         }
+    }
+
+    private static void clear() {
+        MODELS.values().forEach(DistantModel::close);
+        MODELS.clear();
+        REQUESTS.clear();
+        STILL_MODELS.clear();
     }
 
     @SubscribeEvent

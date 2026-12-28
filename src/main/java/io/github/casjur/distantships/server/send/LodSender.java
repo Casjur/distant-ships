@@ -1,6 +1,7 @@
 package io.github.casjur.distantships.server.send;
 
 import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.network.LodClearPayload;
 import io.github.casjur.distantships.network.LodPayloads;
 import io.github.casjur.distantships.network.LodRequestPayload;
 import io.github.casjur.distantships.server.ServerConfig;
@@ -9,8 +10,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -52,14 +56,25 @@ final class LodSender {
     }
 
     /** What the player was told about the level that they are in. */
-    static PlayerView viewOf(ServerPlayer player, ServerLevel level) {
+    static LevelView viewOf(ServerPlayer player, ServerLevel level) {
         LevelView current = VIEWS.get(player.getUUID());
         if (current == null || current.level != level) {
             // Clients forget all models when they change levels, so start over as well.
             current = new LevelView(level, new PlayerView(ServerConfig.TICKS_BETWEEN_UPDATES.get()));
             VIEWS.put(player.getUUID(), current);
         }
-        return current.view;
+        return current;
+    }
+
+    /** Starts over with a player. Has to be called when it is not certain what they were told. */
+    static void forget(ServerPlayer player) {
+        VIEWS.remove(player.getUUID());
+    }
+
+    /** Someone can come back before the next round, which would not notice that they were away. */
+    @SubscribeEvent
+    static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        VIEWS.remove(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
@@ -79,5 +94,24 @@ final class LodSender {
         VIEWS.clear();
     }
 
-    private record LevelView(ServerLevel level, PlayerView view) {}
+    static final class LevelView {
+        private final ServerLevel level;
+        private final PlayerView view;
+        /** Only used by the rounds. */
+        private boolean isStarted;
+
+        private LevelView(ServerLevel level, PlayerView view) {
+            this.level = level;
+            this.view = view;
+        }
+
+        void update(SubLevelIndex index, Vec3 player, double maxDistance, int maxModelBytes,
+                Consumer<CustomPacketPayload> out) {
+            if (!isStarted) {
+                isStarted = true;
+                out.accept(new LodClearPayload());
+            }
+            view.update(index, player, maxDistance, maxModelBytes, out);
+        }
+    }
 }

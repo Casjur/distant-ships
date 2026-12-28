@@ -11,7 +11,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class LodPayloads {
     /** Change this when the messages change. A client with another version can join, but gets no models. */
-    private static final String VERSION = "6";
+    private static final String VERSION = "7";
 
     private LodPayloads() {}
 
@@ -21,13 +21,15 @@ public final class LodPayloads {
             IPayloadHandler<LodModelPayload> modelHandler,
             IPayloadHandler<LodPosesPayload> posesHandler,
             IPayloadHandler<LodPartsPayload> partsHandler,
-            IPayloadHandler<LodRemovePayload> removeHandler) {
+            IPayloadHandler<LodRemovePayload> removeHandler,
+            IPayloadHandler<LodClearPayload> clearHandler) {
         PayloadRegistrar registrar = registrar(event);
         registrar.playToClient(LodSubLevelPayload.TYPE, LodSubLevelPayload.STREAM_CODEC, subLevelHandler);
         registrar.playToClient(LodModelPayload.TYPE, LodModelPayload.STREAM_CODEC, modelHandler);
         registrar.playToClient(LodPosesPayload.TYPE, LodPosesPayload.STREAM_CODEC, posesHandler);
         registrar.playToClient(LodPartsPayload.TYPE, LodPartsPayload.STREAM_CODEC, partsHandler);
         registrar.playToClient(LodRemovePayload.TYPE, LodRemovePayload.STREAM_CODEC, removeHandler);
+        registrar.playToClient(LodClearPayload.TYPE, LodClearPayload.STREAM_CODEC, clearHandler);
     }
 
     /** @param requestHandler called on a network thread, because there is no need to bother the server thread */

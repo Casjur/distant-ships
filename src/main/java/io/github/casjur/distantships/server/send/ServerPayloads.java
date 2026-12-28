@@ -15,6 +15,7 @@ final class ServerPayloads {
     @SubscribeEvent
     static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
         LodPayloads.registerToClient(event, (payload, context) -> {}, (payload, context) -> {},
-                (payload, context) -> {}, (payload, context) -> {}, (payload, context) -> {});
+                (payload, context) -> {}, (payload, context) -> {}, (payload, context) -> {},
+                (payload, context) -> {});
     }
 }
