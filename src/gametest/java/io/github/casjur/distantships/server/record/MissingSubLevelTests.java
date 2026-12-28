@@ -48,9 +48,9 @@ public class MissingSubLevelTests {
         add(store, real.getUniqueId(), here, 0);
 
         MissingSubLevels missing = new MissingSubLevels(store, container, 0);
-        int now = checkRound(missing, 0);
+        int now = checkRound(missing, store, 0);
         helper.assertTrue(store.find(deleted) != null, "The sub-level was forgotten too soon");
-        checkRound(missing, now);
+        checkRound(missing, store, now);
         helper.assertTrue(store.find(deleted) == null, "The deleted sub-level is still known");
         helper.assertTrue(store.find(farAway) != null, "A sub-level in chunks that are not loaded was forgotten");
         helper.assertTrue(store.find(real.getUniqueId()) != null, "A sub-level that exists was forgotten");
@@ -60,9 +60,10 @@ public class MissingSubLevelTests {
         helper.succeed();
     }
 
-    private static int checkRound(MissingSubLevels missing, int now) {
+    private static int checkRound(MissingSubLevels missing, SubLevelStore store, int now) {
         int end = now + MissingSubLevels.TICKS_BETWEEN_ROUNDS;
-        for (int tick = now + 1; tick <= end + 2; tick++) {
+        // One is checked per tick.
+        for (int tick = now + 1; tick <= end + store.subLevels().size(); tick++) {
             missing.checkNext(tick);
         }
         return end;
