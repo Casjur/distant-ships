@@ -111,8 +111,30 @@ The list is saved in `data/distantships` in the world folder, together with the 
 
 `/distantships status` shows operators what the server remembers, and how much time the mod takes.
 
-Known limits: sub-levels that were unloaded before the mod was installed are unknown until they load once, and
-sub-levels that are deleted while the mod is not installed stay in the list.
+Known limit: sub-levels that are deleted while the mod is not installed stay in the list.
+
+### Sub-levels that existed before the mod
+
+The first time that a level starts with the mod, `ExistingSubLevels` finds all of its sub-levels in the files of Sable
+(`sublevels` in the world folder). The setting `read_existing_sub_levels` turns this off, and then they are unknown until
+they load once.
+
+- The files are read into memory while the server starts. Sable cannot write to them yet, and nobody is playing. They are
+  never changed.
+- The models are made later, on the thread for models. One chunk with sub-levels at a time, so new models of loaded
+  sub-levels do not have to wait for all of them.
+- Only sub-levels that Sable's files list for a chunk count. The others are leftovers that would never load.
+- A sub-level that loads before its turn is skipped, because its file can be outdated.
+- Sable also saves sub-levels together that only touch. Those are in the same group until they load.
+- Propellers and other moving parts are not in the blocks that Sable saves, so they are missing until the sub-level loads.
+- When it is finished, the empty file `existing_read` is written to `data/distantships`. If the server stops earlier,
+  it starts again the next time. Deleting `data/distantships` while the server is stopped makes it start over.
+
+This depends on the format of Sable's files, which is not an API. If it changes, there are errors in the log, and those
+sub-levels are unknown until they load.
+
+Tested with 506 sub-levels: reading took 35 ms, and all models were there four seconds later. All blocks and models were
+the same as after loading them.
 
 ## Networking
 

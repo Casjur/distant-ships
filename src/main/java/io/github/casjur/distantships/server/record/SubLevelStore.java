@@ -201,6 +201,26 @@ public final class SubLevelStore {
         return subLevel;
     }
 
+    /** Adds a sub-level that was never loaded since this mod was installed. */
+    void addExisting(SavedSubLevel saved) {
+        String file = fileAt(saved.pose().position());
+        KnownSubLevel subLevel = add(file, saved);
+        changedFiles.add(file);
+        // Otherwise, players who are already here only get it after they move.
+        recentlyUnloaded.put(subLevel, level.getServer().getTickCount());
+        isActiveChanged = true;
+    }
+
+    boolean isExistingRead() {
+        return files.isExistingRead();
+    }
+
+    /** Saves everything, and remembers that the files of Sable do not have to be read again. */
+    void finishExisting() {
+        save();
+        files.setExistingRead();
+    }
+
     private void add(KnownSubLevel subLevel) {
         subLevels.put(subLevel.id(), subLevel);
         subLevelsByFile.computeIfAbsent(subLevel.file(), unused -> new HashSet<>()).add(subLevel);

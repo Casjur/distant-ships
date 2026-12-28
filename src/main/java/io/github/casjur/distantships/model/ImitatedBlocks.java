@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** Finds out what blocks like copycats look like. They keep the blocks that they imitate in their block entity. */
 final class ImitatedBlocks {
@@ -31,6 +32,13 @@ final class ImitatedBlocks {
         }
         // This is what players nearby get, so it has nothing that they are not supposed to know.
         CompoundTag blocks = onlyBlocks(blockEntity.getUpdateTag(blockEntity.getLevel().registryAccess()));
+        return blocks.isEmpty() ? null : blocks;
+    }
+
+    /** The same for a block entity that is not loaded. Safe to use on any thread. */
+    @Nullable
+    static CompoundTag ofSaved(BlockState state, CompoundTag blockEntity) {
+        CompoundTag blocks = state.is(IMITATES_BLOCKS) ? onlyBlocks(blockEntity) : new CompoundTag();
         return blocks.isEmpty() ? null : blocks;
     }
 

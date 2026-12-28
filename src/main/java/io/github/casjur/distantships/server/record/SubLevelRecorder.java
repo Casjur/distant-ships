@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelObserver;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
+import dev.ryanhcode.sable.companion.math.BoundingBox3dc;
 import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.neoforge.event.ForgeSableSubLevelContainerReadyEvent;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
@@ -21,6 +22,7 @@ import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.server.ServerConfig;
 import io.github.casjur.distantships.server.ServerCost;
 import io.github.casjur.distantships.server.send.LodSender;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -60,7 +62,7 @@ final class SubLevelRecorder implements SubLevelObserver {
      * Makes the models. Minecraft makes and loads chunks on its own background threads, which players wait for, so do
      * not keep those busy.
      */
-    private static final Executor MODEL_THREAD = Executors.newSingleThreadExecutor(task -> {
+    static final Executor MODEL_THREAD = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "Distant Ships models");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY);
@@ -78,6 +80,8 @@ final class SubLevelRecorder implements SubLevelObserver {
     /** The changed sub-levels with the tick in which to check them, earliest first. */
     private final Map<ServerSubLevel, Integer> changed = new LinkedHashMap<>();
     private int ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
+    @Nullable
+    private ExistingSubLevels existing;
 
     private SubLevelRecorder(ServerLevel level) {
         this.level = level;
@@ -102,10 +106,22 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
         }
 
+        /** No chunks are loaded yet, so Sable does not write to its files. */
+        @SubscribeEvent
+        static void onLevelLoad(LevelEvent.Load event) {
+            if (event.getLevel() instanceof ServerLevel level && RECORDERS.containsKey(level)) {
+                SubLevelRecorder recorder = RECORDERS.get(level);
+                recorder.existing = ExistingSubLevels.start(level, recorder.store());
+            }
+        }
+
         @SubscribeEvent
         static void onLevelUnload(LevelEvent.Unload event) {
             if (event.getLevel() instanceof ServerLevel level) {
-                RECORDERS.remove(level);
+                SubLevelRecorder recorder = RECORDERS.remove(level);
+                if (recorder != null && recorder.existing != null) {
+                    recorder.existing.stop();
+                }
             }
         }
 
@@ -137,6 +153,9 @@ final class SubLevelRecorder implements SubLevelObserver {
         // Its moving parts appear later than its blocks, so look again after a while. If it is known, the old model is
         // still right until then.
         checkLater((ServerSubLevel) subLevel);
+        if (existing != null) {
+            existing.skip(subLevel.getUniqueId());
+        }
         KnownSubLevel known = store().find(subLevel.getUniqueId());
         if (known != null) {
             store().onLoaded(known, (ServerSubLevel) subLevel);
@@ -231,10 +250,12 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     /** Returns the longest side of the space that the sub-levels take up together, in blocks. */
     private static double size(SubLevel... subLevels) {
-        BoundingBox3d bounds = new BoundingBox3d(subLevels[0].boundingBox());
-        for (SubLevel subLevel : subLevels) {
-            bounds.expandTo(subLevel.boundingBox());
-        }
+        return size(Arrays.stream(subLevels).map(SubLevel::boundingBox).toList());
+    }
+
+    static double size(List<? extends BoundingBox3dc> parts) {
+        BoundingBox3d bounds = new BoundingBox3d(parts.getFirst());
+        parts.forEach(bounds::expandTo);
         return Math.max(bounds.maxX() - bounds.minX(),
                 Math.max(bounds.maxY() - bounds.minY(), bounds.maxZ() - bounds.minZ()));
     }
@@ -268,7 +289,7 @@ final class SubLevelRecorder implements SubLevelObserver {
         int request = known.requestModel();
         long lastFingerprint = known.fingerprint();
         CompletableFuture
-                .supplyAsync(() -> makeModel(snapshot, partSnapshots, lastFingerprint), MODEL_THREAD)
+                .supplyAsync(() -> makeModelIfChanged(snapshot, partSnapshots, lastFingerprint), MODEL_THREAD)
                 .thenAcceptAsync(result -> {
                     long start = System.nanoTime();
                     if (result != null) {
@@ -288,7 +309,8 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     /** Returns null if the blocks have not changed. */
     @Nullable
-    private static Result makeModel(BlockSnapshot snapshot, List<BlockSnapshot> parts, long lastFingerprint) {
+    private static Result makeModelIfChanged(
+            BlockSnapshot snapshot, List<BlockSnapshot> parts, long lastFingerprint) {
         long fingerprint = snapshot.fingerprint();
         for (BlockSnapshot part : parts) {
             fingerprint = fingerprint * 31 + part.fingerprint();
@@ -296,6 +318,10 @@ final class SubLevelRecorder implements SubLevelObserver {
         if (fingerprint == lastFingerprint) {
             return null;
         }
+        return makeModel(snapshot, parts, fingerprint);
+    }
+
+    static Result makeModel(BlockSnapshot snapshot, List<BlockSnapshot> parts, long fingerprint) {
         LodAssembly model = new LodAssembly(
                 LodModelBuilder.build(snapshot), parts.stream().map(LodModelBuilder::build).toList());
         byte[] bytes = LodModelCodec.encode(model);
@@ -318,5 +344,5 @@ final class SubLevelRecorder implements SubLevelObserver {
         }
     }
 
-    private record Result(long fingerprint, byte[] model, ModelHash hash, Vector3dc center, double radius) {}
+    record Result(long fingerprint, byte[] model, ModelHash hash, Vector3dc center, double radius) {}
 }

@@ -18,6 +18,11 @@ public final class ServerConfig {
             .comment("How fast models are sent to each player, for example after joining.",
                     "A model is only sent again when its blocks change.")
             .defineInRange("model_kilobytes_per_second", 64, 1, 10_000);
+    public static final ModConfigSpec.BooleanValue READ_EXISTING = BUILDER
+            .comment("Read the sub-levels that existed before this mod was installed from the files of Sable.",
+                    "This happens once, when the server starts. The files are not changed.",
+                    "Without this, players only see such a sub-level from far away after it was loaded once.")
+            .define("read_existing_sub_levels", true);
 
     public static final ModConfigSpec SPEC = BUILDER.build();
 

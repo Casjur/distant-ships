@@ -21,6 +21,9 @@ import net.minecraft.nbt.Tag;
 final class SubLevelFiles {
     private static final String EXTENSION = ".dat";
 
+    /** An empty file that exists if the files of Sable were read. */
+    private static final String EXISTING_READ = "existing_read";
+
     private final Path folder;
     private CompletableFuture<Void> lastWrite = CompletableFuture.completedFuture(null);
 
@@ -98,6 +101,23 @@ final class SubLevelFiles {
         Path temporary = folder.resolve(name + ".tmp");
         NbtIo.writeCompressed(tag, temporary);
         Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** Whether {@link ExistingSubLevels} was finished before. */
+    boolean isExistingRead() {
+        return Files.exists(folder.resolve(EXISTING_READ));
+    }
+
+    /** Remembers that, after everything else that still has to be written. */
+    void setExistingRead() {
+        lastWrite = lastWrite.thenRunAsync(() -> {
+            try {
+                Files.createDirectories(folder);
+                Files.write(folder.resolve(EXISTING_READ), new byte[0]);
+            } catch (IOException e) {
+                DistantShips.LOGGER.error("Could not write to {}, so the files of Sable will be read again", folder, e);
+            }
+        }, Util.ioPool());
     }
 
     void waitForWrites() {

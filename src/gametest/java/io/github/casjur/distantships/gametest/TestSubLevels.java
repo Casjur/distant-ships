@@ -8,11 +8,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 
-final class TestSubLevels {
+public final class TestSubLevels {
     private TestSubLevels() {}
 
     /** Makes a real sub-level of 5 x 1 x 2 stone blocks. */
-    static ServerSubLevel assemble(GameTestHelper helper) {
+    public static ServerSubLevel assemble(GameTestHelper helper) {
         return assemble(helper, 5);
     }
 
