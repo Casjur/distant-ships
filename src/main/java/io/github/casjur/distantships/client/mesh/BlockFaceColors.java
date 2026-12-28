@@ -50,12 +50,13 @@ final class BlockFaceColors {
 
     private static int[] compute(LodBlock block) {
         BlockState state = block.state();
-        ModelData data = ImitatedModelData.get(block, new LodModelView(LodModel.of(block)), BlockPos.ZERO);
         int mapColor = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col;
+        ModelData data = ImitatedModelData.get(block, new LodModelView(LodModel.of(block)), BlockPos.ZERO);
         int[] colors = new int[Direction.values().length];
         for (Direction face : Direction.values()) {
             try {
-                colors[face.ordinal()] = compute(block, data, face, mapColor);
+                Average average = average(block, data, face);
+                colors[face.ordinal()] = average.isEmpty() ? mapColor : average.get();
             } catch (RuntimeException e) {
                 // Models can come from any mod, and some may not work without a level.
                 DistantShips.LOGGER.debug("Using the map colour for the {} side of {}", face, state, e);
@@ -65,19 +66,19 @@ final class BlockFaceColors {
         return colors;
     }
 
-    private static int compute(LodBlock block, ModelData data, Direction face, int fallback) {
+    private static Average average(LodBlock block, ModelData data, Direction face) {
         BlockState state = block.state();
         Average average = new Average();
         if (state.getBlock() instanceof LiquidBlock) {
             average.add(LiquidShapes.texture(state.getFluidState()), LiquidShapes.tint(state.getFluidState()));
-            return average.isEmpty() ? fallback : average.get();
+            return average;
         }
-        BakedModel model = BlockShapes.get(block);
         TextureAtlasSprite furniture = FurnitureShapes.texture(state);
         if (furniture != null) {
             average.add(furniture, FurnitureShapes.tint(state));
-            return average.isEmpty() ? fallback : average.get();
+            return average;
         }
+        BakedModel model = BlockShapes.get(block);
         for (BakedQuad quad : quads(model, state, data, face)) {
             int tint = quad.isTinted()
                     ? Minecraft.getInstance().getBlockColors().getColor(state, null, null, quad.getTintIndex())
@@ -88,7 +89,7 @@ final class BlockFaceColors {
             // Some blocks are drawn by code instead of a model, but still have a texture for their particles.
             average.add(model.getParticleIcon(data), -1);
         }
-        return average.isEmpty() ? fallback : average.get();
+        return average;
     }
 
     private static List<BakedQuad> quads(BakedModel model, BlockState state, ModelData data, Direction face) {

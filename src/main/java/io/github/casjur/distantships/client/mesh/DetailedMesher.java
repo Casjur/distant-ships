@@ -70,24 +70,28 @@ public final class DetailedMesher {
             addLiquid(state, x, y, z);
             return;
         }
-        BakedModel shape = BlockShapes.get(block);
-        long seed = state.getSeed(model.origin().offset(x, y, z));
-        ModelData data = ImitatedModelData.get(block, blocks, new BlockPos(x, y, z));
         pose.pushPose();
         pose.translate(x, y, z);
         TextureAtlasSprite furniture = FurnitureShapes.texture(state);
-        if (furniture != null) {
+        if (furniture == null) {
+            addShape(block, x, y, z);
+        } else {
             furnitureShapes.draw(state, furniture, pose, builder, lightInside(x, y, z));
-            pose.popPose();
-            return;
         }
+        pose.popPose();
+    }
+
+    private void addShape(LodBlock block, int x, int y, int z) {
+        BlockState state = block.state();
+        BakedModel shape = BlockShapes.get(block);
+        long seed = state.getSeed(model.origin().offset(x, y, z));
+        ModelData data = ImitatedModelData.get(block, blocks, new BlockPos(x, y, z));
         for (Direction side : DIRECTIONS) {
             if (isSideVisible(state, x, y, z, side)) {
                 addQuads(state, quads(shape, state, data, side, seed), x, y, z, side);
             }
         }
         addQuads(state, quads(shape, state, data, null, seed), x, y, z, null);
-        pose.popPose();
     }
 
     private void addLiquid(BlockState state, int x, int y, int z) {
