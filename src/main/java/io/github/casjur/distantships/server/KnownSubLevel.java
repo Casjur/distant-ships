@@ -44,6 +44,7 @@ public final class KnownSubLevel {
 
     /** The pose as it was when {@link #networkPose} was made. */
     private final Pose3d sentPose = new Pose3d();
+    /** Where clients should show the model. Only meaningful if there is a model. Replaced when it changes. */
     private LodPose networkPose;
 
     KnownSubLevel(SubLevelStore store, String file, UUID id, int networkId) {
@@ -80,6 +81,11 @@ public final class KnownSubLevel {
         return id;
     }
 
+    /** A short id for in messages. It is only used until the server stops. */
+    int networkId() {
+        return networkId;
+    }
+
     /** The last known position and rotation. For a loaded sub-level, Sable has a more recent one. */
     public Pose3dc pose() {
         return pose;
@@ -108,31 +114,6 @@ public final class KnownSubLevel {
         return model;
     }
 
-    /** Identifies the model. Null if there is no model yet. */
-    @Nullable
-    ModelHash modelHash() {
-        return modelHash;
-    }
-
-    /** Where clients should show the model. Only meaningful if there is a model. Replaced when it changes. */
-    LodPose networkPose() {
-        return networkPose;
-    }
-
-    List<LodPartMotion> partMotions() {
-        return partMotions;
-    }
-
-    /** The width of each part in blocks. Empty if the sub-level was not loaded since the server started. */
-    List<Double> partSizes() {
-        return partSizes;
-    }
-
-    /** The distance from the middle of the model to its corners, in blocks. */
-    double modelRadius() {
-        return modelRadius;
-    }
-
     void setPose(Pose3dc newPose) {
         pose.set(newPose);
         if (!pose.withinTolerance(sentPose, MIN_MOVEMENT, MIN_ROTATION)) {
@@ -149,8 +130,19 @@ public final class KnownSubLevel {
         }
     }
 
+    /** How the parts of the last model move. */
+    List<LodPartMotion> partMotions() {
+        return partMotions;
+    }
+
     long fingerprint() {
         return fingerprint;
+    }
+
+    /** Everything that players can be told about it at this moment. */
+    SubLevelState state() {
+        return new SubLevelState(
+                id, group, groupSize, networkPose, model, modelHash, modelRadius, partMotions, partSizes);
     }
 
     int requestModel() {
@@ -176,19 +168,27 @@ public final class KnownSubLevel {
     /** Sets the parts to watch, unless a newer model was requested in the meantime. They have to match the model. */
     void setParts(int request, MovingParts parts) {
         if (request == modelRequests) {
-            movingParts = parts;
-            partSizes = parts.sizes();
+            setParts(parts);
+        }
+    }
+
+    /** Sets the parts to watch. They have to match the model. */
+    void setParts(MovingParts parts) {
+        movingParts = parts;
+        List<Double> sizes = parts.sizes();
+        if (!sizes.equals(partSizes)) {
+            partSizes = sizes;
+            store.onUnsavedChange(this);
         }
     }
 
     /** Sets the model, unless a newer one was requested in the meantime. */
-    void finishModel(int request, long newFingerprint, byte[] newModel, Vector3dc newCenter, double newRadius,
-            List<LodPartMotion> newMotions) {
+    void finishModel(int request, long newFingerprint, byte[] newModel, ModelHash newHash, Vector3dc newCenter,
+            double newRadius, List<LodPartMotion> newMotions) {
         if (request != modelRequests) {
             return;
         }
         fingerprint = newFingerprint;
-        ModelHash newHash = ModelHash.of(newModel);
         if (!newHash.equals(modelHash)) {
             model = newModel;
             modelHash = newHash;

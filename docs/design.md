@@ -76,12 +76,13 @@ world. `SubLevelRecorder` keeps it up to date:
 - Sable does not tell when blocks change, but NeoForge has an event for blocks that notify their neighbors, which
   practically every change does. A sub-level is checked one minute after its first change, so building does not cause a
   new model for every block. For other blocks in the world, the event costs about 20 ns.
-- A sub-level that loads is checked after a minute as well, because its moving parts appear later than its blocks. A new
-  one is also checked right away.
+- A sub-level that loads is checked after a minute as well, because its moving parts appear later than its blocks. That
+  does not copy the blocks if they are the same as in the last model. A new one is also checked right away.
 - All loaded sub-levels are also checked every 10 minutes, for the few changes without an event.
 - At most one sub-level is checked per tick. A model is only built again if the blocks changed, and only sent again if
   the change is visible from outside.
-- An unloading sub-level is checked right away, because its blocks are gone afterwards.
+- An unloading sub-level is checked right away if its blocks changed, because they are gone afterwards. A change without
+  an event can be missed then, until the sub-level has been loaded for 10 minutes.
 - Connected sub-levels get the same group.
 
 The list is saved in `data/distantships` in the world folder, together with the rest of the world:
@@ -93,7 +94,7 @@ The list is saved in `data/distantships` in the world folder, together with the 
 - All files are read when the server starts. One that cannot be read is renamed, and its sub-levels are unknown until
   they load.
 
-`/distantships status` shows operators what the server remembers.
+`/distantships status` shows operators what the server remembers, and how much time the mod takes.
 
 Known limits: sub-levels that were unloaded before the mod was installed are unknown until they load once, and
 sub-levels that are deleted while the mod is not installed stay in the list.
@@ -108,8 +109,10 @@ Models are sent separately, because most players already have them. The server o
 half of its SHA-256. The client looks for it on its disk, and asks the server for the models that are not there. The server
 only sends a model that it told that player about, and only once each time, so nobody can make it send more than that.
 
-- Each player gets an update twice per second. A tenth of the players gets one in each tick, so the work is spread
-  evenly.
+- Twice per second there is a round, in which all players of a level get an update. The server thread only collects what
+  changed and where the players are. Another thread has its own copy of the list, finds out what each player needs and
+  sends it. A round only starts when the last one is finished, so if the server is too busy, there are fewer updates and
+  no work piles up.
 - Most sub-levels are not loaded, so they cannot move or change. For those that can, there is a list for each player
   with the ones that the player has a model of. An update only looks at that list, which is made again every 5 seconds.
   Sub-levels stay in it for 6 minutes after they are unloaded, so everyone gets their last model and position.
@@ -193,17 +196,18 @@ Each known sub-level takes about 1 KB of memory. So 10,000 is no problem. With 1
 which is too much with many players who fly around. Most of that goes to checking the models that the player already
 has, so sending fewer models would help more than finding them faster.
 
-All work of the mod on the server thread was also measured together, on a Ryzen 5 3600 with 35 simulated players in the
-test world. It had 3,000 known sub-levels, of which about 350 were loaded:
+Everything that the mod does on the server thread is measured all the time, and `/distantships status` shows it. This is
+what the load test gives on a Ryzen 5 3600 with 35 simulated players, 3,000 known sub-levels of which about 300 are
+loaded, and 60 that move:
 
-| Average for each tick | The mod | Everything together |
-|---|---|---|
-| All players join at once | 0.7 to 0.8 ms, at most 18 ms | 74 to 85 ms |
-| Playing | 0.40 to 0.45 ms, at most 5 ms | 32 to 38 ms |
+| Average for each tick | Sending on the server thread | Now | Now, on other threads | Everything together |
+|---|---|---|---|---|
+| While everyone joins | 0.91 ms | 0.08 ms | 0.6 ms | 65 ms |
+| Playing | 0.41 ms | 0.08 to 0.10 ms | 0.2 ms | 31 to 37 ms |
 
-With the mod's work turned off, everything together took 34 ms, so the difference is too small to see. While playing, the
-mod sent about 1 KB per second to each player. Only 6 sub-levels moved all the time, so a server where many sub-levels
-fly at once still has to be measured.
+What is left on the server thread does not depend much on the number of players. A sub-level that is loaded again is not
+copied to look for changes, unless blocks changed since the last time. The view distance was 6 chunks, because this
+computer cannot load more for 35 players. Making models happens on other threads as well, and is not in the table.
 
 `testworld/README.md` describes a world with a crowded spawn, communities and moving ships, to see all of this in the
 game.

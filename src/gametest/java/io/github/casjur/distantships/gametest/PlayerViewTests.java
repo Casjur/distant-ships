@@ -16,6 +16,7 @@ import io.github.casjur.distantships.network.LodRequestPayload;
 import io.github.casjur.distantships.network.LodSubLevelPayload;
 import io.github.casjur.distantships.server.KnownSubLevel;
 import io.github.casjur.distantships.server.PlayerView;
+import io.github.casjur.distantships.server.SubLevelIndex;
 import io.github.casjur.distantships.server.SubLevelStore;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -42,6 +43,8 @@ import org.joml.Vector3f;
 @PrefixGameTestTemplate(false)
 public class PlayerViewTests {
     private static final int PLENTY_OF_BYTES = 1_000_000;
+    /** All tests use the same level. */
+    private static final SubLevelIndex INDEX = new SubLevelIndex();
 
     @GameTest(template = "empty")
     public static void modelIsSentOnceAndRemovedWhenFar(GameTestHelper helper) {
@@ -271,7 +274,7 @@ public class PlayerViewTests {
                     view.request(ids.stream().map(id -> find(id, told).pose().networkId()).toList());
                     for (int i = 0; i < 3; i++) {
                         List<CustomPacketPayload> sent = new ArrayList<>();
-                        view.update(store, player, 1000, 1, sent::add);
+                        view.update(index(store), player, 1000, 1, sent::add);
                         helper.assertValueEqual(requestedModels(sent).size(), 1, "models in one update");
                     }
                     subLevels.forEach(subLevel -> SubLevelContainer.getContainer(helper.getLevel())
@@ -332,8 +335,13 @@ public class PlayerViewTests {
     private static List<CustomPacketPayload> update(
             PlayerView view, SubLevelStore store, Vec3 player, double maxDistance) {
         List<CustomPacketPayload> sent = new ArrayList<>();
-        view.update(store, player, maxDistance, PLENTY_OF_BYTES, sent::add);
+        view.update(index(store), player, maxDistance, PLENTY_OF_BYTES, sent::add);
         return sent;
+    }
+
+    private static SubLevelIndex index(SubLevelStore store) {
+        INDEX.apply(store.all());
+        return INDEX;
     }
 
     private static long modelsOf(UUID id, List<CustomPacketPayload> payloads) {

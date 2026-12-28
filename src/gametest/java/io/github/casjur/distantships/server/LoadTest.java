@@ -91,7 +91,7 @@ final class LoadTest {
         if (ticks % 20 == 0) {
             bar.setName(Component.literal(String.format(Locale.ROOT,
                     "%s: %d players, %d/%d ships | Server %.0f ms, mod %.3f ms",
-                    measurement.name, players.size(), loaded, store.all().size(),
+                    measurement.name, players.size(), loaded, store.subLevels().size(),
                     server.getAverageTickTimeNanos() / 1e6, measurement.modMilliseconds())));
         }
         ticks++;
@@ -133,11 +133,11 @@ final class LoadTest {
 
     private void addSubLevels(int total) {
         RandomGenerator random = new SplittableRandom(1);
-        List<KnownSubLevel> real = store.all().stream().filter(known -> known.model() != null).toList();
+        List<KnownSubLevel> real = store.subLevels().stream().filter(known -> known.model() != null).toList();
         if (real.isEmpty()) {
             return;
         }
-        while (store.all().size() < total) {
+        while (store.subLevels().size() < total) {
             SavedSubLevel original = real.get(random.nextInt(real.size())).toSaved();
             UUID id = new UUID(random.nextLong(), random.nextLong());
             Pose3d pose = new Pose3d(original.pose());
@@ -217,7 +217,7 @@ final class LoadTest {
             int count = Math.max(1, serverTicks.size());
             return List.of(
                     String.format(Locale.ROOT, "%s: %.0f seconds, %d players, %d known ships, %d loaded, %d moving",
-                            name, seconds(), players.size(), store.all().size(), loadedSum / count, movingCount),
+                            name, seconds(), players.size(), store.subLevels().size(), loadedSum / count, movingCount),
                     "  Whole server: " + describe(serverTicks),
                     "  Distant Ships: " + describe(modTicks),
                     String.format(Locale.ROOT, "  Distant Ships on other threads: %.3f ms per tick",

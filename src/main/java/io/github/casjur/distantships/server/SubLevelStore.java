@@ -1,16 +1,18 @@
 package io.github.casjur.distantships.server;
 
-import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.github.casjur.distantships.DistantShips;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,13 +50,16 @@ public final class SubLevelStore {
     private final Map<UUID, KnownSubLevel> subLevels = new HashMap<>();
     private final Map<String, Set<KnownSubLevel>> subLevelsByFile = new HashMap<>();
     private final Set<String> changedFiles = new HashSet<>();
-    private final SubLevelGrid grid = new SubLevelGrid();
-    /** The loaded and recently unloaded sub-levels at the last call of {@link #updatePoses}. */
-    private final List<KnownSubLevel> active = new ArrayList<>();
+    private final Map<KnownSubLevel, ServerSubLevel> loaded = new LinkedHashMap<>();
     /** The sub-levels with the tick in which they were unloaded, earliest first. */
     private final Map<KnownSubLevel, Integer> recentlyUnloaded = new LinkedHashMap<>();
+
+    /** What changed since the last call of {@link #takeChanges}. */
+    private final Set<KnownSubLevel> changed = new LinkedHashSet<>();
+    private final IntList removed = new IntArrayList();
+    private boolean isActiveChanged = true;
+
     private int nextNetworkId;
-    private int removals;
 
     private SubLevelStore(ServerLevel level) {
         this.level = level;
@@ -111,7 +116,7 @@ public final class SubLevelStore {
         return store;
     }
 
-    public Collection<KnownSubLevel> all() {
+    public Collection<KnownSubLevel> subLevels() {
         return Collections.unmodifiableCollection(subLevels.values());
     }
 
@@ -120,46 +125,55 @@ public final class SubLevelStore {
         return subLevels.get(id);
     }
 
-    /**
-     * The sub-levels of which players may not have the last model and position: those that are loaded or were a few
-     * minutes ago. All others cannot change. The list can be a few ticks old.
-     */
-    List<KnownSubLevel> active() {
-        return Collections.unmodifiableList(active);
-    }
-
-    SubLevelGrid grid() {
-        return grid;
-    }
-
-    /** Goes up when a sub-level is forgotten. */
-    int removals() {
-        return removals;
-    }
-
     /** Notices which loaded sub-levels, or parts of them, have moved. */
-    void updatePoses(ServerSubLevelContainer container) {
-        active.clear();
-        for (ServerSubLevel subLevel : container.getAllSubLevels()) {
-            KnownSubLevel known = subLevels.get(subLevel.getUniqueId());
-            if (known != null && !subLevel.isRemoved()) {
-                known.setPose(subLevel.logicalPose());
-                known.updateParts();
-                active.add(known);
-                recentlyUnloaded.remove(known);
-            }
-        }
+    void updatePoses() {
+        loaded.forEach((known, subLevel) -> {
+            known.setPose(subLevel.logicalPose());
+            known.updateParts();
+        });
         int now = level.getServer().getTickCount();
-        recentlyUnloaded.entrySet().removeIf(entry ->
-                now - entry.getValue() > ACTIVE_TICKS_AFTER_UNLOAD || !isKnown(entry.getKey()));
-        active.addAll(recentlyUnloaded.keySet());
+        isActiveChanged |= recentlyUnloaded.values().removeIf(tick -> now - tick > ACTIVE_TICKS_AFTER_UNLOAD);
+    }
+
+    /** Everything that changed since the last call. */
+    SubLevelChanges takeChanges() {
+        SubLevelChanges changes = new SubLevelChanges(false, changed.stream().map(KnownSubLevel::state).toList(),
+                new IntArrayList(removed), isActiveChanged ? activeIds() : null);
+        changed.clear();
+        removed.clear();
+        isActiveChanged = false;
+        return changes;
+    }
+
+    /** Everything that is known now, for a {@link SubLevelIndex} that is new or has missed changes. */
+    public SubLevelChanges all() {
+        return new SubLevelChanges(true,
+                subLevels.values().stream().map(KnownSubLevel::state).toList(), IntList.of(), activeIds());
+    }
+
+    private IntSet activeIds() {
+        IntSet active = new IntOpenHashSet(loaded.size() + recentlyUnloaded.size());
+        loaded.keySet().forEach(subLevel -> active.add(subLevel.networkId()));
+        recentlyUnloaded.keySet().forEach(subLevel -> active.add(subLevel.networkId()));
+        return active;
+    }
+
+    int loadedCount() {
+        return loaded.size();
+    }
+
+    void onLoaded(KnownSubLevel subLevel, ServerSubLevel loadedSubLevel) {
+        isActiveChanged |= loaded.put(subLevel, loadedSubLevel) == null;
+        recentlyUnloaded.remove(subLevel);
     }
 
     void onUnloaded(UUID id) {
         KnownSubLevel subLevel = subLevels.get(id);
         if (subLevel != null) {
             subLevel.forgetParts();
+            loaded.remove(subLevel);
             recentlyUnloaded.put(subLevel, level.getServer().getTickCount());
+            isActiveChanged = true;
         }
     }
 
@@ -172,6 +186,7 @@ public final class SubLevelStore {
             add(known);
             changedFiles.add(file);
         }
+        onLoaded(known, subLevel);
         known.setPose(subLevel.logicalPose());
         return known;
     }
@@ -186,7 +201,7 @@ public final class SubLevelStore {
     private void add(KnownSubLevel subLevel) {
         subLevels.put(subLevel.id(), subLevel);
         subLevelsByFile.computeIfAbsent(subLevel.file(), unused -> new HashSet<>()).add(subLevel);
-        grid.update(subLevel);
+        changed.add(subLevel);
     }
 
     private static String fileAt(Vector3dc position) {
@@ -198,8 +213,10 @@ public final class SubLevelStore {
         if (subLevel != null) {
             subLevelsByFile.get(subLevel.file()).remove(subLevel);
             changedFiles.add(subLevel.file());
-            grid.remove(subLevel);
-            removals++;
+            loaded.remove(subLevel);
+            recentlyUnloaded.remove(subLevel);
+            changed.remove(subLevel);
+            removed.add(subLevel.networkId());
         }
     }
 
@@ -207,22 +224,26 @@ public final class SubLevelStore {
         return subLevels.get(subLevel.id()) == subLevel;
     }
 
-    /** Has to be called when anything about a sub-level changes. */
+    /** Has to be called when anything about a sub-level changes that is saved. */
     void onChanged(KnownSubLevel subLevel) {
         // A model can be finished after its sub-level was forgotten.
         if (isKnown(subLevel)) {
             changedFiles.add(subLevel.file());
-            grid.update(subLevel);
+            changed.add(subLevel);
+        }
+    }
+
+    /** Has to be called when anything else changes that is in its {@link SubLevelState}. */
+    void onUnsavedChange(KnownSubLevel subLevel) {
+        if (isKnown(subLevel)) {
+            changed.add(subLevel);
         }
     }
 
     /** Starts writing the files with changes. Only makes a copy on this thread. */
     public void save() {
         long start = System.nanoTime();
-        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container != null) {
-            updatePoses(container);
-        }
+        updatePoses();
         for (String file : changedFiles) {
             List<SavedSubLevel> saved = subLevelsByFile.getOrDefault(file, Set.of()).stream()
                     .map(KnownSubLevel::toSaved)

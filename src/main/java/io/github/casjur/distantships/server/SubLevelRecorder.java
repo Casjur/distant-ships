@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelObserver;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
+import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.neoforge.event.ForgeSableSubLevelContainerReadyEvent;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -15,9 +16,11 @@ import io.github.casjur.distantships.model.BlockSnapshot;
 import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.model.LodModelBuilder;
 import io.github.casjur.distantships.model.LodModelCodec;
+import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodPartMotion;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nullable;
 import net.minecraft.Util;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -54,6 +58,8 @@ final class SubLevelRecorder implements SubLevelObserver {
     @Nullable
     private SubLevelStore store;
     private final Set<ServerSubLevel> toCheck = new LinkedHashSet<>();
+    /** The sub-levels of which the blocks may be different from those in the last model. */
+    private final Set<ServerSubLevel> outdated = new HashSet<>();
     /** The changed sub-levels with the tick in which to check them, earliest first. */
     private final Map<ServerSubLevel, Integer> changed = new LinkedHashMap<>();
     private int ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
@@ -100,7 +106,9 @@ final class SubLevelRecorder implements SubLevelObserver {
                     long start = System.nanoTime();
                     LevelPlot plot = container.getPlot(new ChunkPos(event.getPos()));
                     if (plot != null) {
-                        RECORDERS.get(level).onBlocksChanged((ServerSubLevel) plot.getSubLevel());
+                        SubLevelRecorder recorder = RECORDERS.get(level);
+                        recorder.outdated.add((ServerSubLevel) plot.getSubLevel());
+                        recorder.checkLater((ServerSubLevel) plot.getSubLevel());
                     }
                     ServerCost.addSince(start);
                 }
@@ -113,15 +121,18 @@ final class SubLevelRecorder implements SubLevelObserver {
         long start = System.nanoTime();
         // Its moving parts appear later than its blocks, so look again after a while. If it is known, the old model is
         // still right until then.
-        onBlocksChanged((ServerSubLevel) subLevel);
-        if (store().find(subLevel.getUniqueId()) == null) {
+        checkLater((ServerSubLevel) subLevel);
+        KnownSubLevel known = store().find(subLevel.getUniqueId());
+        if (known != null) {
+            store().onLoaded(known, (ServerSubLevel) subLevel);
+        } else {
             // Its blocks may not be there yet, so wait for the next tick.
             toCheck.add((ServerSubLevel) subLevel);
         }
         ServerCost.addSince(start);
     }
 
-    private void onBlocksChanged(ServerSubLevel subLevel) {
+    private void checkLater(ServerSubLevel subLevel) {
         changed.putIfAbsent(subLevel, level.getServer().getTickCount() + CHANGE_DELAY_TICKS);
     }
 
@@ -133,8 +144,12 @@ final class SubLevelRecorder implements SubLevelObserver {
         if (reason == SubLevelRemovalReason.REMOVED) {
             store().forget(subLevel.getUniqueId());
         } else if (store().find(subLevel.getUniqueId()) != null || !isTooSmall(size(subLevel))) {
-            // The last chance to notice changes until it is loaded again.
-            record((ServerSubLevel) subLevel);
+            KnownSubLevel last = store().find(subLevel.getUniqueId());
+            if (last == null || last.model() == null || outdated.contains(subLevel)) {
+                // The last chance to notice changes until it is loaded again. Copying the blocks takes time, so this is
+                // not done for every sub-level that a player flies past.
+                record((ServerSubLevel) subLevel);
+            }
             KnownSubLevel known = store().find(subLevel.getUniqueId());
             if (known != null && !known.hasGroupSize()) {
                 // It was never checked. Without a size, it would be sent to everyone.
@@ -142,6 +157,7 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
             store().onUnloaded(subLevel.getUniqueId());
         }
+        outdated.remove((ServerSubLevel) subLevel);
         ServerCost.addSince(start);
     }
 
@@ -155,12 +171,14 @@ final class SubLevelRecorder implements SubLevelObserver {
             toCheck.add(subLevel);
         }
         if (--ticksUntilNextRound == 0) {
-            toCheck.addAll(((ServerSubLevelContainer) container).getAllSubLevels());
+            List<ServerSubLevel> all = ((ServerSubLevelContainer) container).getAllSubLevels();
+            toCheck.addAll(all);
+            outdated.addAll(all);
             ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
         }
 
         if (now % LodSender.TICKS_BETWEEN_UPDATES == 0) {
-            store().updatePoses((ServerSubLevelContainer) container);
+            store().updatePoses();
         }
 
         if (!toCheck.isEmpty()) {
@@ -174,12 +192,20 @@ final class SubLevelRecorder implements SubLevelObserver {
     }
 
     private void check(ServerSubLevel subLevel) {
+        KnownSubLevel known = store().find(subLevel.getUniqueId());
+        boolean isOutdated = outdated.remove(subLevel);
+        if (known == null) {
+            // Not everything may be there yet, so the next check has to look at the blocks again.
+            outdated.add(subLevel);
+        }
         Collection<SubLevel> connected = SubLevelHelper.getConnectedChain(subLevel);
         double size = size(connected.toArray(SubLevel[]::new));
         if (isTooSmall(size)) {
             store().forget(subLevel.getUniqueId());
         } else {
-            record(subLevel);
+            if (known == null || known.model() == null || isOutdated || !watchParts(subLevel, known)) {
+                record(subLevel);
+            }
             recordGroup(connected, size);
         }
     }
@@ -196,6 +222,22 @@ final class SubLevelRecorder implements SubLevelObserver {
         }
         return Math.max(bounds.maxX() - bounds.minX(),
                 Math.max(bounds.maxY() - bounds.minY(), bounds.maxZ() - bounds.minZ()));
+    }
+
+    /**
+     * Finds the moving parts that belong to the last model, without copying any blocks. That is enough for a sub-level
+     * that was loaded again, because its blocks cannot change while it is not loaded.
+     *
+     * @return whether the parts match the model
+     */
+    private static boolean watchParts(ServerSubLevel subLevel, KnownSubLevel known) {
+        BoundingBox3ic bounds = subLevel.getPlot().getBoundingBox();
+        MovingParts parts = MovingParts.of(subLevel, new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ()));
+        if (parts.contraptions().size() != known.partMotions().size()) {
+            return false;
+        }
+        known.setParts(parts);
+        return true;
     }
 
     private void record(ServerSubLevel subLevel) {
@@ -215,8 +257,8 @@ final class SubLevelRecorder implements SubLevelObserver {
                 .thenAcceptAsync(result -> {
                     long start = System.nanoTime();
                     if (result != null) {
-                        known.finishModel(request, result.fingerprint(), result.model(), result.center(),
-                                result.radius(), motions);
+                        known.finishModel(request, result.fingerprint(), result.model(), result.hash(),
+                                result.center(), result.radius(), motions);
                     }
                     if (!subLevel.isRemoved()) {
                         known.setParts(request, parts);
@@ -246,7 +288,8 @@ final class SubLevelRecorder implements SubLevelObserver {
             model = model.coarser();
             bytes = LodModelCodec.encode(model);
         }
-        return new Result(fingerprint, bytes, model.body().center(), model.body().radius());
+        return new Result(
+                fingerprint, bytes, ModelHash.of(bytes), model.body().center(), model.body().radius());
     }
 
     /** Gives all sub-levels that are connected to each other the same group. */
@@ -260,5 +303,5 @@ final class SubLevelRecorder implements SubLevelObserver {
         }
     }
 
-    private record Result(long fingerprint, byte[] model, Vector3dc center, double radius) {}
+    private record Result(long fingerprint, byte[] model, ModelHash hash, Vector3dc center, double radius) {}
 }

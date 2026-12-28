@@ -1,11 +1,14 @@
 package io.github.casjur.distantships.server;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.DoubleUnaryOperator;
+import java.util.function.IntConsumer;
+import javax.annotation.Nullable;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3dc;
@@ -19,26 +22,27 @@ import org.joml.Vector3dc;
 final class SubLevelGrid {
     private static final int CELL_BLOCKS = 512;
 
-    private final Map<Cell, Set<KnownSubLevel>> cells = new HashMap<>();
-    private final Map<KnownSubLevel, Cell> cellOf = new HashMap<>();
+    /** The network ids of the sub-levels in each cell. */
+    private final Map<Cell, IntSet> cells = new HashMap<>();
+    private final Int2ObjectMap<Cell> cellOf = new Int2ObjectOpenHashMap<>();
 
     /** Adds a sub-level, or moves it to the right cell. */
-    void update(KnownSubLevel subLevel) {
+    void update(SubLevelState subLevel) {
         Cell cell = Cell.of(subLevel);
-        Cell last = cellOf.put(subLevel, cell);
+        Cell last = cellOf.put(subLevel.networkId(), cell);
         if (!cell.equals(last)) {
-            removeFrom(last, subLevel);
-            cells.computeIfAbsent(cell, unused -> new HashSet<>()).add(subLevel);
+            removeFrom(last, subLevel.networkId());
+            cells.computeIfAbsent(cell, unused -> new IntOpenHashSet()).add(subLevel.networkId());
         }
     }
 
-    void remove(KnownSubLevel subLevel) {
-        removeFrom(cellOf.remove(subLevel), subLevel);
+    void remove(int networkId) {
+        removeFrom(cellOf.remove(networkId), networkId);
     }
 
-    private void removeFrom(Cell cell, KnownSubLevel subLevel) {
-        Set<KnownSubLevel> subLevels = cells.get(cell);
-        if (subLevels != null && subLevels.remove(subLevel) && subLevels.isEmpty()) {
+    private void removeFrom(@Nullable Cell cell, int networkId) {
+        IntSet networkIds = cells.get(cell);
+        if (networkIds != null && networkIds.remove(networkId) && networkIds.isEmpty()) {
             cells.remove(cell);
         }
     }
@@ -46,21 +50,21 @@ final class SubLevelGrid {
     /**
      * Finds at least all sub-levels that are in range.
      *
-     * @param rangeOfSize how far away a sub-level is visible for its {@link KnownSubLevel#groupSize}. Larger ones must
+     * @param rangeOfSize how far away a sub-level is visible for its {@link SubLevelState#groupSize}. Larger ones must
      *                    not have a smaller range.
      */
-    void forEachNear(Vec3 position, DoubleUnaryOperator rangeOfSize, Consumer<KnownSubLevel> action) {
-        cells.forEach((cell, subLevels) -> {
+    void findNear(Vec3 position, DoubleUnaryOperator rangeOfSize, IntConsumer action) {
+        cells.forEach((cell, networkIds) -> {
             if (cell.distance(position) <= rangeOfSize.applyAsDouble(cell.maxSize())) {
-                subLevels.forEach(action);
+                networkIds.forEach(action);
             }
         });
     }
 
     /** @param sizeExponent the size is at least two to the power of this, and less than twice that */
     private record Cell(int x, int z, int sizeExponent) {
-        static Cell of(KnownSubLevel subLevel) {
-            Vector3dc center = subLevel.networkPose().center();
+        static Cell of(SubLevelState subLevel) {
+            Vector3dc center = subLevel.pose().center();
             return new Cell(Mth.floor(center.x() / CELL_BLOCKS), Mth.floor(center.z() / CELL_BLOCKS),
                     Math.getExponent(subLevel.groupSize()));
         }

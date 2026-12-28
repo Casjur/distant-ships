@@ -2,6 +2,7 @@ package io.github.casjur.distantships.network;
 
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadHandler;
+import net.neoforged.neoforge.network.registration.HandlerThread;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 /**
@@ -29,9 +30,12 @@ public final class LodPayloads {
         registrar.playToClient(LodRemovePayload.TYPE, LodRemovePayload.STREAM_CODEC, removeHandler);
     }
 
+    /** @param requestHandler called on a network thread, because there is no need to bother the server thread */
     public static void registerToServer(
             RegisterPayloadHandlersEvent event, IPayloadHandler<LodRequestPayload> requestHandler) {
-        registrar(event).playToServer(LodRequestPayload.TYPE, LodRequestPayload.STREAM_CODEC, requestHandler);
+        registrar(event)
+                .executesOn(HandlerThread.NETWORK)
+                .playToServer(LodRequestPayload.TYPE, LodRequestPayload.STREAM_CODEC, requestHandler);
     }
 
     /** Optional, so that players without the mod can still join. */
