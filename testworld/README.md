@@ -33,6 +33,10 @@ A tick may take 50 ms. With many players, the whole server can take longer than 
 load the world around all of them. The players and extra ships are removed at the end, but ships that moved stay where
 they are. Only use this in a test world, also because a crash can leave the extra ships behind.
 
+Closing a world while Minecraft is still making many chunks can hang forever at "Saving world". That also happens with
+everything of this mod turned off. After a load test there are many such chunks, so the load test finishes them first,
+which can take up to a minute.
+
 ## Making it again
 
 1. Copy `server.properties` to `run/server`, and `datapacks` to `run/server/world`. The world must not exist yet.

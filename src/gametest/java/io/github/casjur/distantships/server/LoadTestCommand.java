@@ -3,10 +3,14 @@ package io.github.casjur.distantships.server;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import io.github.casjur.distantships.DistantShips;
+import java.util.function.BooleanSupplier;
 import javax.annotation.Nullable;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -23,9 +27,13 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = DistantShips.MODID)
 final class LoadTestCommand {
     private static final int UNTIL_STOPPED = Integer.MAX_VALUE;
+    private static final long MAX_NANOS_TO_FINISH_CHUNKS = 60_000_000_000L;
+    private static final long NANOS_PER_ROUND = 50_000_000;
 
     @Nullable
     private static LoadTest current;
+    /** Whether there was a load test since the server started. */
+    private static boolean wasUsed;
     private static long tickStart;
 
     private LoadTestCommand() {}
@@ -50,6 +58,7 @@ final class LoadTestCommand {
             context.getSource().sendFailure(Component.literal("There already is a load test"));
             return 0;
         }
+        wasUsed = true;
         current = new LoadTest(context.getSource().getServer(), IntegerArgumentType.getInteger(context, "players"),
                 IntegerArgumentType.getInteger(context, "sub_levels"),
                 IntegerArgumentType.getInteger(context, "moving"), seconds);
@@ -98,5 +107,42 @@ final class LoadTestCommand {
     @SubscribeEvent
     static void onServerStopping(ServerStoppingEvent event) {
         stop();
+        if (wasUsed) {
+            wasUsed = false;
+            finishChunks(event.getServer());
+        }
+    }
+
+    /**
+     * Unloads all chunks, like Minecraft does after this. But Minecraft keeps trying to unload a chunk that is still
+     * being generated, without ever doing the work that finishes it, so the game hangs while it saves the world. After
+     * a load test, many chunks are still being generated.
+     */
+    private static void finishChunks(MinecraftServer server) {
+        // Removes the simulated players, who still keep chunks loaded.
+        server.getConnection().tick();
+        long start = System.nanoTime();
+        while (hasChunkWork(server) && System.nanoTime() - start < MAX_NANOS_TO_FINISH_CHUNKS) {
+            for (ServerLevel level : server.getAllLevels()) {
+                ServerChunkCache chunks = level.getChunkSource();
+                long roundStart = System.nanoTime();
+                BooleanSupplier hasTime = () -> System.nanoTime() - roundStart < NANOS_PER_ROUND;
+                chunks.removeTicketsOnClosing();
+                chunks.tick(hasTime, false);
+                while (chunks.pollTask()) {
+                    // This is the work that finishes chunks.
+                }
+            }
+        }
+        DistantShips.LOGGER.info("Finished chunks in {} ms", (System.nanoTime() - start) / 1_000_000);
+    }
+
+    private static boolean hasChunkWork(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) {
+            if (level.getChunkSource().chunkMap.hasWork()) {
+                return true;
+            }
+        }
+        return false;
     }
 }
