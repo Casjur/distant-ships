@@ -2,11 +2,11 @@
 
 A NeoForge mod for Minecraft 1.21.1 that shows simplified versions of far away
 [Sable](https://github.com/ryanhcode/sable) sub-levels, such as Create Aeronautics ships. It is meant
-for servers where players can see far with an LOD mod like Voxy, but ships disappear long before the
-terrain does.
+for servers where players can see far with an LOD mod like Voxy or Distant Horizons, but ships
+disappear long before the terrain does.
 
 **Status:** early development. Distant ships are visible, including large propellers and other moving parts.
-They work with shaders and Voxy, but have not been tested on a real server yet.
+They work with shaders, Voxy and Distant Horizons, but have not been tested on a real server yet.
 
 ## Goals
 

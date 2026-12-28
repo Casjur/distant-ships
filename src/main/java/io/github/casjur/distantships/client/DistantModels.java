@@ -10,9 +10,9 @@ import io.github.casjur.distantships.client.render.FarProjection;
 import io.github.casjur.distantships.client.render.LodBatch;
 import io.github.casjur.distantships.client.render.LodDraw;
 import io.github.casjur.distantships.client.render.LodMesh;
+import io.github.casjur.distantships.client.render.LodTerrain;
 import io.github.casjur.distantships.client.render.RealFog;
 import io.github.casjur.distantships.client.render.ShaderPacks;
-import io.github.casjur.distantships.client.render.VoxyDepth;
 import io.github.casjur.distantships.client.render.WorldDepth;
 import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.model.LodModel;
@@ -260,8 +260,8 @@ final class DistantModels {
             return;
         }
 
-        // Shader packs use the depth to add fog, and Voxy has terrain with a depth of its own.
-        boolean isSqueezed = VoxyDepth.HAS_VOXY || ShaderPacks.areUsed();
+        // Shader packs use the depth to add fog, and other mods have terrain with a depth of its own.
+        boolean isSqueezed = LodTerrain.HAS_VOXY || LodTerrain.HAS_DISTANT_HORIZONS || ShaderPacks.areUsed();
         Matrix4f projection = isSqueezed
                 ? squeezedProjection(event.getProjectionMatrix())
                 : farProjection(event.getProjectionMatrix());
@@ -295,7 +295,7 @@ final class DistantModels {
             if (worldDepth == null) {
                 worldDepth = new WorldDepth();
             }
-            worldDepth.squeeze(event.getProjectionMatrix(), projection, VoxyDepth.get());
+            worldDepth.squeeze(event.getProjectionMatrix(), projection, LodTerrain.current());
             LodMesh.drawAll(draws, projection);
             worldDepth.restore();
         } else {
@@ -320,12 +320,12 @@ final class DistantModels {
     }
 
     /**
-     * Most shader packs hide everything beyond the render distance in fog, using the depth. Voxy moves that fog and the
-     * far plane further away.
+     * Most shader packs hide everything beyond the render distance in fog, using the depth. Distant Horizons does the
+     * same with its terrain. Voxy moves the fog and the far plane further away.
      */
     private static Matrix4f squeezedProjection(Matrix4f projection) {
         GameRenderer renderer = Minecraft.getInstance().gameRenderer;
-        float limit = VoxyDepth.HAS_VOXY ? renderer.getDepthFar() * 0.75f : renderer.getRenderDistance() * 0.6f;
+        float limit = LodTerrain.HAS_VOXY ? renderer.getDepthFar() * 0.75f : renderer.getRenderDistance() * 0.6f;
         return FarProjection.squeeze(projection, renderer.getDepthFar(), limit);
     }
 

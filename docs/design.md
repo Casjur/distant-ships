@@ -47,7 +47,7 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 | `server.send` | Who gets which sub-levels, and when. |
 | `client` | The distant sub-levels that a client knows, how they move, and saving their models. |
 | `client.mesh` | Turning a model into shapes and colours. |
-| `client.render` | Drawing: meshes, depth, fog, shader packs and Voxy. |
+| `client.render` | Drawing: meshes, depth, fog, shader packs, and the terrain of Voxy and Distant Horizons. |
 
 Tests are in the same packages in `src/gametest`, which is not part of the released file.
 
@@ -207,8 +207,8 @@ Known limits: a deleted sub-level can be visible as a model for up to half a sec
 ## Drawing
 
 Models are drawn the way Minecraft draws entities. Iris replaces that part of Minecraft, so shader packs light the models
-and add their own haze. The mod only asks Iris whether a shader pack is used. Tested with Photon, Complementary Unbound and Mellow, by
-day and by night, with and without Voxy.
+and add their own haze. The mod only asks Iris whether a shader pack is used. Tested with Photon, Complementary Unbound
+and Mellow, by day and by night, with and without Voxy.
 
 Minecraft's own fog is turned off for models, because it hides everything beyond the render distance. Where models are
 drawn depends on what else there is:
@@ -220,12 +220,17 @@ drawn depends on what else there is:
   models is squeezed, as if everything were closer than 60% of the render distance, but still in the right order.
 - Voxy moves the far plane and the fog away, but still not far enough for all models. The same is done with Voxy, only with
   a much larger distance.
+- Distant Horizons draws its own terrain over everything near the render distance and beyond, using the depth. So the same
+  is done as with a shader pack. Without that, most models disappear.
 
 Squeezed depths cannot be compared with those of the world. `WorldDepth` therefore squeezes the depth of the world in the
-same way just before models are drawn. It also adds the depth of Voxy's terrain, which Voxy keeps in a texture of its own.
-Afterwards, everything except the models gets its own depth back, because shader packs need it. That takes four passes over
-the depth of the screen, and 0.5 ms per frame at 1920 x 1080 with Photon. Voxy has no API, so its texture and projection are read with reflection. If that fails, only the
-terrain of Voxy does not hide models.
+same way just before models are drawn. It also adds the depth of the terrain of Voxy or Distant Horizons, which they keep in
+a texture of their own. Afterwards, everything except the models gets its own depth back, because shader packs need it. That
+takes four passes over the depth of the screen, and 0.5 ms per frame at 1920 x 1080 with Photon.
+
+Distant Horizons has an API for its depth. With a shader pack, Iris draws that terrain with another projection, which is
+asked from Iris: with the one from the API, a wall at 310 blocks seemed to be at 109. Voxy does not, so its texture and projection are read with reflection. If either
+fails, only their terrain does not hide models.
 
 A model stays visible until Sable has prepared all blocks of the real sub-level for drawing, which takes from a few
 milliseconds up to seconds. It is at the position of the real one during that time.
@@ -234,7 +239,8 @@ Without Voxy, Minecraft's fog hides real sub-levels near the render distance. Mo
 seem to fade away when coming closer. There, the model is drawn just in front of the real one instead. Shader packs have
 such fog too, and it starts closer by.
 
-Known limits: this needs shader packs to use the projection that the game gives them for entities. The three tested ones do.
+Known limits: with Distant Horizons 3.5.0 and Iris together, the terrain of Minecraft itself sometimes disappeared after
+teleporting. That also happened while this mod drew nothing. Drawing needs shader packs to use the projection that the game gives them for entities. The three tested ones do.
 AeroSMP has its own version of Voxy, with the same fields, but its terrain can only be seen on their server.
 
 ## Large numbers

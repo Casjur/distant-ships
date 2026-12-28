@@ -20,8 +20,8 @@ import org.lwjgl.opengl.GL33C;
  * {@link FarProjection#squeeze}. Only use it on the render thread.
  *
  * <p>{@link #squeeze} gives everything that is already drawn the depth that it would have with the projection of the
- * models, and adds the terrain of Voxy. After drawing the models, {@link #restore} gives everything except the models
- * its own depth back, because shader packs need that.
+ * models, and adds the terrain of mods like Voxy. After drawing the models, {@link #restore} gives everything except the
+ * models its own depth back, because shader packs need that.
  */
 public final class WorldDepth {
     private static final String VERTEX_SHADER = """
@@ -43,14 +43,14 @@ public final class WorldDepth {
     private static final String SQUEEZED_DEPTH = """
             #version 150 core
             uniform sampler2D world;
-            uniform sampler2D voxy;
+            uniform sampler2D terrain;
             uniform sampler2D drawn;
             uniform vec2 size;
             uniform mat4 worldToSqueezed;
-            uniform mat4 voxyToSqueezed;
-            uniform bool hasVoxy;
-            uniform bool isVoxyReversed;
-            uniform bool isVoxyZeroToOne;
+            uniform mat4 terrainToSqueezed;
+            uniform bool hasTerrain;
+            uniform bool isTerrainReversed;
+            uniform bool isTerrainZeroToOne;
 
             float squeeze(mat4 toSqueezed, float depth) {
                 vec4 position = toSqueezed * vec4(gl_FragCoord.xy / size * 2.0 - 1.0, depth, 1.0);
@@ -60,11 +60,11 @@ public final class WorldDepth {
             float squeezedDepth(float worldDepth) {
                 // The sky has no distance, so it stays behind everything.
                 float result = worldDepth >= 1.0 ? 1.0 : squeeze(worldToSqueezed, worldDepth * 2.0 - 1.0);
-                if (hasVoxy) {
-                    ivec2 pixel = ivec2(gl_FragCoord.xy / size * vec2(textureSize(voxy, 0)));
-                    float depth = texelFetch(voxy, pixel, 0).r;
-                    if (isVoxyReversed ? depth > 0.0 : depth < 1.0) {
-                        result = min(result, squeeze(voxyToSqueezed, isVoxyZeroToOne ? depth : depth * 2.0 - 1.0));
+                if (hasTerrain) {
+                    ivec2 pixel = ivec2(gl_FragCoord.xy / size * vec2(textureSize(terrain, 0)));
+                    float depth = texelFetch(terrain, pixel, 0).r;
+                    if (isTerrainReversed ? depth > 0.0 : depth < 1.0) {
+                        result = min(result, squeeze(terrainToSqueezed, isTerrainZeroToOne ? depth : depth * 2.0 - 1.0));
                     }
                 }
                 return result;
@@ -91,7 +91,7 @@ public final class WorldDepth {
             """;
 
     private static final int WORLD_UNIT = 0;
-    private static final int VOXY_UNIT = 1;
+    private static final int TERRAIN_UNIT = 1;
     private static final int DRAWN_UNIT = 2;
     private static final int UNITS = 3;
 
@@ -105,19 +105,19 @@ public final class WorldDepth {
 
     // These are only about the current frame.
     private Matrix4f worldToSqueezed = new Matrix4f();
-    private Matrix4f voxyToSqueezed = new Matrix4f();
+    private Matrix4f terrainToSqueezed = new Matrix4f();
     @Nullable
-    private VoxyDepth voxy;
+    private LodTerrain terrain;
 
     /**
      * @param projection of the camera
      * @param squeezed   that the models are drawn with
      */
-    public void squeeze(Matrix4f projection, Matrix4f squeezed, @Nullable VoxyDepth voxyDepth) {
-        voxy = voxyDepth;
+    public void squeeze(Matrix4f projection, Matrix4f squeezed, @Nullable LodTerrain lodTerrain) {
+        terrain = lodTerrain;
         worldToSqueezed = between(projection, squeezed);
-        if (voxy != null) {
-            voxyToSqueezed = between(new Matrix4f(voxy.projection()), squeezed);
+        if (terrain != null) {
+            terrainToSqueezed = between(new Matrix4f(terrain.projection()), squeezed);
         }
         withState(() -> {
             RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
@@ -133,7 +133,7 @@ public final class WorldDepth {
             copyDepth(main, drawn);
             drawToMain(main, restoreProgram);
         });
-        voxy = null;
+        terrain = null;
     }
 
     /** Uses doubles, because depths of far away things are almost the same. */
@@ -151,15 +151,15 @@ public final class WorldDepth {
         GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, mainFramebuffer);
         attachDepth(main.getDepthTextureId());
         bindTexture(WORLD_UNIT, world.texture);
-        bindTexture(VOXY_UNIT, voxy == null ? 0 : voxy.texture());
+        bindTexture(TERRAIN_UNIT, terrain == null ? 0 : terrain.texture());
         bindTexture(DRAWN_UNIT, drawn.texture);
         GlStateManager._glUseProgram(program);
         GL20C.glUniform2f(GL20C.glGetUniformLocation(program, "size"), main.width, main.height);
         setMatrix(program, "worldToSqueezed", worldToSqueezed);
-        setMatrix(program, "voxyToSqueezed", voxyToSqueezed);
-        setBoolean(program, "hasVoxy", voxy != null);
-        setBoolean(program, "isVoxyReversed", voxy != null && voxy.isReversed());
-        setBoolean(program, "isVoxyZeroToOne", voxy != null && voxy.isZeroToOne());
+        setMatrix(program, "terrainToSqueezed", terrainToSqueezed);
+        setBoolean(program, "hasTerrain", terrain != null);
+        setBoolean(program, "isTerrainReversed", terrain != null && terrain.isReversed());
+        setBoolean(program, "isTerrainZeroToOne", terrain != null && terrain.isZeroToOne());
         drawScreen(program);
     }
 
@@ -261,7 +261,7 @@ public final class WorldDepth {
         int previous = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
         GlStateManager._glUseProgram(program);
         GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "world"), WORLD_UNIT);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "voxy"), VOXY_UNIT);
+        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "terrain"), TERRAIN_UNIT);
         GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "drawn"), DRAWN_UNIT);
         GlStateManager._glUseProgram(previous);
         return program;
