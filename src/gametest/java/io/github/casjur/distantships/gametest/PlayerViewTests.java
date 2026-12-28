@@ -22,7 +22,9 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
@@ -43,8 +45,8 @@ import org.joml.Vector3f;
 @PrefixGameTestTemplate(false)
 public class PlayerViewTests {
     private static final int PLENTY_OF_BYTES = 1_000_000;
-    /** All tests use the same level. */
-    private static final SubLevelIndex INDEX = new SubLevelIndex();
+    /** One for each view, because an index only remembers what was new since its last update. */
+    private static final Map<PlayerView, SubLevelIndex> INDEXES = new HashMap<>();
 
     @GameTest(template = "empty")
     public static void modelIsSentOnceAndRemovedWhenFar(GameTestHelper helper) {
@@ -274,7 +276,7 @@ public class PlayerViewTests {
                     view.request(ids.stream().map(id -> find(id, told).pose().networkId()).toList());
                     for (int i = 0; i < 3; i++) {
                         List<CustomPacketPayload> sent = new ArrayList<>();
-                        view.update(index(store), player, 1000, 1, sent::add);
+                        view.update(index(view, store), player, 1000, 1, sent::add);
                         helper.assertValueEqual(requestedModels(sent).size(), 1, "models in one update");
                     }
                     subLevels.forEach(subLevel -> SubLevelContainer.getContainer(helper.getLevel())
@@ -335,13 +337,14 @@ public class PlayerViewTests {
     private static List<CustomPacketPayload> update(
             PlayerView view, SubLevelStore store, Vec3 player, double maxDistance) {
         List<CustomPacketPayload> sent = new ArrayList<>();
-        view.update(index(store), player, maxDistance, PLENTY_OF_BYTES, sent::add);
+        view.update(index(view, store), player, maxDistance, PLENTY_OF_BYTES, sent::add);
         return sent;
     }
 
-    private static SubLevelIndex index(SubLevelStore store) {
-        INDEX.apply(store.all());
-        return INDEX;
+    private static SubLevelIndex index(PlayerView view, SubLevelStore store) {
+        SubLevelIndex index = INDEXES.computeIfAbsent(view, unused -> new SubLevelIndex());
+        index.apply(store.all());
+        return index;
     }
 
     private static long modelsOf(UUID id, List<CustomPacketPayload> payloads) {

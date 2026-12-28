@@ -99,7 +99,6 @@ public final class PlayerView {
 
     @Nullable
     private Vec3 lastScanPosition;
-    private int lastRemovals;
     private double lastMaxDistance;
 
     /** @param ticksBetweenUpdates how often {@link #update} is called */
@@ -124,18 +123,13 @@ public final class PlayerView {
         if (isScanDue(player) || lastMaxDistance != maxDistance) {
             lastMaxDistance = maxDistance;
             lastScanPosition = player;
-            lastRemovals = index.removals();
             removeOld(new IntArrayList(sent.keySet()), index, player, maxDistance, out);
             missing.clear();
             findMissing(index.findNear(player, size -> range(size, maxDistance)), index, player, maxDistance);
             findMovable(index);
             sendPoses(sent.values(), index, player, true, out);
         } else {
-            if (lastRemovals != index.removals()) {
-                lastRemovals = index.removals();
-                removeOld(new IntArrayList(sent.keySet()), index, player, maxDistance, out);
-                findMovable(index);
-            }
+            removeOld(index.removed(), index, player, maxDistance, out);
             boolean isCheckDue = updates % updatesBetweenChecks == 0;
             if (isCheckDue) {
                 List<SubLevelState> active = index.active();

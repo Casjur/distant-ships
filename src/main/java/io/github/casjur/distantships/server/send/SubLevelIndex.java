@@ -6,6 +6,7 @@ import io.github.casjur.distantships.server.record.SubLevelStore;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.ints.IntSets;
@@ -24,12 +25,14 @@ public final class SubLevelIndex {
     private final Int2ObjectMap<SubLevelState> states = new Int2ObjectOpenHashMap<>();
     private final SubLevelGrid grid = new SubLevelGrid();
     private IntSet active = IntSets.EMPTY_SET;
-    private int removals;
     /** What got a new model in the last call of {@link #apply}. */
     private final List<SubLevelState> newModels = new ArrayList<>();
+    /** The network ids that were removed in the last call of {@link #apply}. */
+    private final IntList removed = new IntArrayList();
 
     public void apply(SubLevelChanges changes) {
         newModels.clear();
+        removed.clear();
         for (SubLevelState state : changes.changed()) {
             SubLevelState last = states.put(state.networkId(), state);
             if (last == null || !Objects.equals(last.modelHash(), state.modelHash())) {
@@ -51,7 +54,7 @@ public final class SubLevelIndex {
     private void remove(int networkId) {
         if (states.remove(networkId) != null) {
             grid.remove(networkId);
-            removals++;
+            removed.add(networkId);
         }
     }
 
@@ -88,8 +91,8 @@ public final class SubLevelIndex {
         return found;
     }
 
-    /** Goes up when a sub-level is forgotten. */
-    int removals() {
-        return removals;
+    /** The network ids of the sub-levels that were forgotten since the last round. */
+    IntList removed() {
+        return removed;
     }
 }
