@@ -18,15 +18,19 @@ import org.joml.Vector3f;
  * A copy of a {@link KnownSubLevel} that never changes, so another thread can write it to disk.
  *
  * @param model       null if there is no model yet
+ * @param isOutdated  whether the blocks changed after the model was made
+ * @param reach       see {@link KnownSubLevel#reach}
  * @param modelCenter only meaningful if there is a model, like the radius
  */
-record SavedSubLevel(UUID id, UUID group, double groupSize, Pose3d pose, @Nullable byte[] model, Vector3d modelCenter,
-        double modelRadius, List<LodPartMotion> partMotions) {
+record SavedSubLevel(UUID id, UUID group, double groupSize, double reach, Pose3d pose, boolean isOutdated,
+        @Nullable byte[] model, Vector3d modelCenter, double modelRadius, List<LodPartMotion> partMotions) {
     CompoundTag toTag() {
         CompoundTag tag = new CompoundTag();
         tag.putUUID("id", id);
         tag.putUUID("group", group);
         tag.putDouble("group_size", groupSize);
+        tag.putDouble("reach", reach);
+        tag.putBoolean("outdated", isOutdated);
         tag.put("pose", Pose3d.CODEC.encodeStart(NbtOps.INSTANCE, pose).getOrThrow());
         if (model != null) {
             tag.putByteArray("model", model);
@@ -53,7 +57,9 @@ record SavedSubLevel(UUID id, UUID group, double groupSize, Pose3d pose, @Nullab
     static SavedSubLevel fromTag(CompoundTag tag) {
         return new SavedSubLevel(
                 tag.getUUID("id"), tag.getUUID("group"), tag.getDouble("group_size"),
+                tag.getDouble("reach"),
                 Pose3d.CODEC.parse(NbtOps.INSTANCE, tag.get("pose")).getOrThrow(),
+                tag.getBoolean("outdated"),
                 tag.contains("model") ? tag.getByteArray("model") : null,
                 new Vector3d(tag.getDouble("center_x"), tag.getDouble("center_y"), tag.getDouble("center_z")),
                 tag.getDouble("radius"),

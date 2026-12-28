@@ -256,6 +256,13 @@ public final class SubLevelStore {
         }
     }
 
+    /** Has to be called when something changes that is saved, but that players do not have to know. */
+    void onUnsentChange(KnownSubLevel subLevel) {
+        if (isKnown(subLevel)) {
+            changedFiles.add(subLevel.file());
+        }
+    }
+
     /** Has to be called when anything else changes that is in its {@link SubLevelState}. */
     void onUnsavedChange(KnownSubLevel subLevel) {
         if (isKnown(subLevel)) {

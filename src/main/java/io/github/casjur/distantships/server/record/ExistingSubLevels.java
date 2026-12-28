@@ -212,7 +212,8 @@ final class ExistingSubLevels {
         }
         SubLevelRecorder.Result model = SubLevelRecorder.makeModel(snapshot, List.of(), 0);
         return new SavedSubLevel(
-                id, group, size, pose, model.model(), new Vector3d(model.center()), model.radius(), List.of());
+                id, group, size, size, pose, false, model.model(), new Vector3d(model.center()), model.radius(),
+                List.of());
     }
 
     static BlockSnapshot readBlocks(CompoundTag plot, Vector2i firstPlot, int lowestSection) {

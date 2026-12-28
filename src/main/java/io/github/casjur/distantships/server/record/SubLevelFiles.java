@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,8 @@ final class SubLevelFiles {
     private static final String EXISTING_READ = "existing_read";
 
     private final Path folder;
+    /** Only used while writing. */
+    private boolean hasFailed;
     private CompletableFuture<Void> lastWrite = CompletableFuture.completedFuture(null);
 
     SubLevelFiles(Path folder) {
@@ -51,17 +54,25 @@ final class SubLevelFiles {
         return files;
     }
 
-    private static List<SavedSubLevel> read(Path path) {
+    private List<SavedSubLevel> read(Path path) {
         try {
             CompoundTag tag = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
-            return tag.getList("sub_levels", Tag.TAG_COMPOUND).stream()
-                    .map(entry -> SavedSubLevel.fromTag((CompoundTag) entry))
-                    .toList();
+            List<SavedSubLevel> subLevels = new ArrayList<>();
+            for (Tag entry : tag.getList("sub_levels", Tag.TAG_COMPOUND)) {
+                try {
+                    subLevels.add(SavedSubLevel.fromTag((CompoundTag) entry));
+                } catch (RuntimeException e) {
+                    DistantShips.LOGGER.error("Could not read a sub-level in {}", path, e);
+                    Files.deleteIfExists(folder.resolve(EXISTING_READ));
+                }
+            }
+            return subLevels;
         } catch (IOException | RuntimeException e) {
-            DistantShips.LOGGER.error("Could not read {}, so its sub-levels are unknown until they load", path, e);
+            DistantShips.LOGGER.error("Could not read {}, so its sub-levels are read from the files of Sable", path, e);
             try {
                 Files.move(path, path.resolveSibling(path.getFileName() + ".broken"),
                         StandardCopyOption.REPLACE_EXISTING);
+                Files.deleteIfExists(folder.resolve(EXISTING_READ));
             } catch (IOException moveError) {
                 DistantShips.LOGGER.error("Could not rename {}", path, moveError);
             }
@@ -80,6 +91,7 @@ final class SubLevelFiles {
                 writeNow(name, subLevels);
             } catch (IOException | RuntimeException e) {
                 DistantShips.LOGGER.error("Could not save sub-levels to {}", folder.resolve(name + EXTENSION), e);
+                hasFailed = true;
                 onError.run();
             }
         }, Util.ioPool());
@@ -108,9 +120,12 @@ final class SubLevelFiles {
         return Files.exists(folder.resolve(EXISTING_READ));
     }
 
-    /** Remembers that, after everything else that still has to be written. */
+    /** Remembers that, after everything else that still has to be written. If that fails, they are read again. */
     void setExistingRead() {
         lastWrite = lastWrite.thenRunAsync(() -> {
+            if (hasFailed) {
+                return;
+            }
             try {
                 Files.createDirectories(folder);
                 Files.write(folder.resolve(EXISTING_READ), new byte[0]);

@@ -11,6 +11,7 @@ import dev.ryanhcode.sable.neoforge.event.ForgeSableSubLevelContainerReadyEvent;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.LevelPlot;
+import dev.ryanhcode.sable.sublevel.storage.HoldingSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
@@ -32,12 +33,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -68,6 +74,9 @@ final class SubLevelRecorder implements SubLevelObserver {
         return thread;
     });
 
+    /** How long the server may wait for models when it stops. The rest is made when the sub-levels load again. */
+    private static final long MAX_NANOS_WHEN_STOPPING = TimeUnit.SECONDS.toNanos(2);
+
     private static final Map<ServerLevel, SubLevelRecorder> RECORDERS = new HashMap<>();
 
     private final ServerLevel level;
@@ -78,6 +87,7 @@ final class SubLevelRecorder implements SubLevelObserver {
     private final Set<ServerSubLevel> outdated = new HashSet<>();
     /** The changed sub-levels with the tick in which to check them, earliest first. */
     private final Map<ServerSubLevel, Integer> changed = new LinkedHashMap<>();
+    private final Set<PendingModel> pending = new LinkedHashSet<>();
     private int ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
     @Nullable
     private ExistingSubLevels existing;
@@ -116,12 +126,16 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
         }
 
-        @SubscribeEvent
+        /** Before the store waits until everything is written. */
+        @SubscribeEvent(priority = EventPriority.HIGH)
         static void onLevelUnload(LevelEvent.Unload event) {
             if (event.getLevel() instanceof ServerLevel level) {
                 SubLevelRecorder recorder = RECORDERS.remove(level);
-                if (recorder != null && recorder.existing != null) {
-                    recorder.existing.stop();
+                if (recorder != null) {
+                    if (recorder.existing != null) {
+                        recorder.existing.stop();
+                    }
+                    recorder.finishAll();
                 }
             }
         }
@@ -137,15 +151,23 @@ final class SubLevelRecorder implements SubLevelObserver {
                 if (container != null && container.inBounds(event.getPos())) {
                     long start = System.nanoTime();
                     LevelPlot plot = container.getPlot(new ChunkPos(event.getPos()));
-                    if (plot != null) {
-                        SubLevelRecorder recorder = RECORDERS.get(level);
-                        recorder.outdated.add((ServerSubLevel) plot.getSubLevel());
-                        recorder.checkLater((ServerSubLevel) plot.getSubLevel());
+                    SubLevelRecorder recorder = RECORDERS.get(level);
+                    if (plot != null && recorder != null) {
+                        recorder.onBlockChanged((ServerSubLevel) plot.getSubLevel());
                     }
                     ServerCost.addSince(start);
                 }
             }
         }
+    }
+
+    private void onBlockChanged(ServerSubLevel subLevel) {
+        outdated.add(subLevel);
+        KnownSubLevel known = store().find(subLevel.getUniqueId());
+        if (known != null) {
+            known.setOutdated(true);
+        }
+        checkLater(subLevel);
     }
 
     @Override
@@ -160,6 +182,11 @@ final class SubLevelRecorder implements SubLevelObserver {
         KnownSubLevel known = store().find(subLevel.getUniqueId());
         if (known != null) {
             store().onLoaded(known, (ServerSubLevel) subLevel);
+            if (known.isOutdated()) {
+                // The server stopped before there was a new model.
+                outdated.add((ServerSubLevel) subLevel);
+                toCheck.add((ServerSubLevel) subLevel);
+            }
         } else {
             // Its blocks may not be there yet, so wait for the next tick.
             toCheck.add((ServerSubLevel) subLevel);
@@ -189,6 +216,9 @@ final class SubLevelRecorder implements SubLevelObserver {
             if (known != null && !known.hasGroupSize()) {
                 // It was never checked. Without a size, it would be sent to everyone.
                 known.setGroup(known.group(), size(subLevel));
+            }
+            if (known != null) {
+                known.setReach(findReach((ServerSubLevel) subLevel));
             }
             store().onUnloaded(subLevel.getUniqueId());
         }
@@ -229,6 +259,21 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
         }
         ServerCost.addSince(start);
+    }
+
+    /** See {@link KnownSubLevel#reach}. Sable already keeps an unloaded sub-level when it tells that it is removed. */
+    private double findReach(ServerSubLevel subLevel) {
+        HoldingSubLevel held = SubLevelContainer.getContainer(level).getHoldingChunkMap()
+                .getHoldingSubLevel(subLevel.getUniqueId());
+        if (held == null) {
+            return 0;
+        }
+        return held.data().dependencies().stream()
+                .map(store()::find)
+                .filter(other -> other != null && other.hasGroupSize())
+                .mapToDouble(other -> other.groupSize()
+                        + other.pose().position().distance(subLevel.logicalPose().position()))
+                .max().orElse(0);
     }
 
     private void check(ServerSubLevel subLevel) {
@@ -294,23 +339,65 @@ final class SubLevelRecorder implements SubLevelObserver {
         List<LodPartMotion> motions = parts.motions();
         int request = known.requestModel();
         long lastFingerprint = known.fingerprint();
-        CompletableFuture
-                .supplyAsync(() -> makeModelIfChanged(snapshot, partSnapshots, lastFingerprint), MODEL_THREAD)
-                .thenAcceptAsync(result -> {
-                    long start = System.nanoTime();
-                    if (result != null) {
-                        known.finishModel(request, result.fingerprint(), result.model(), result.hash(),
-                                result.center(), result.radius(), motions);
-                    }
-                    if (!subLevel.isRemoved()) {
-                        known.setParts(request, parts);
-                    }
-                    ServerCost.addSince(start);
-                }, level.getServer())
-                .exceptionally(error -> {
-                    DistantShips.LOGGER.error("Could not make a model of {}", subLevel, error);
-                    return null;
-                });
+        CompletableFuture<Result> model = CompletableFuture.supplyAsync(
+                () -> makeModelIfChanged(snapshot, partSnapshots, lastFingerprint), MODEL_THREAD);
+        PendingModel next = new PendingModel(subLevel, known, request, parts, motions, model);
+        pending.add(next);
+        model.whenCompleteAsync((result, error) -> finish(next), level.getServer());
+    }
+
+    /** Only call this when the model is ready. */
+    private void finish(PendingModel done) {
+        if (!pending.remove(done)) {
+            return;
+        }
+        long start = System.nanoTime();
+        try {
+            Result result = done.model.join();
+            if (result != null) {
+                done.known.finishModel(done.request, result.fingerprint(), result.model(), result.hash(),
+                        result.center(), result.radius(), done.motions);
+            }
+            if (!done.subLevel.isRemoved()) {
+                done.known.setParts(done.request, done.parts);
+            }
+            if (done.known.isLastRequest(done.request) && !outdated.contains(done.subLevel)) {
+                done.known.setOutdated(false);
+            }
+        } catch (CompletionException e) {
+            DistantShips.LOGGER.error("Could not make a model of {}", done.subLevel, e);
+        }
+        ServerCost.addSince(start);
+    }
+
+    static void finishAll(ServerLevel level) {
+        RECORDERS.get(level).finishAll();
+    }
+
+    /** Saves the last changes when the server stops, because it does not run anything for this level after that. */
+    private void finishAll() {
+        long end = System.nanoTime() + MAX_NANOS_WHEN_STOPPING;
+        for (ServerSubLevel subLevel : List.copyOf(outdated)) {
+            KnownSubLevel known = store().find(subLevel.getUniqueId());
+            if (known != null && known.isOutdated() && !subLevel.isRemoved() && System.nanoTime() < end) {
+                outdated.remove(subLevel);
+                record(subLevel);
+            }
+        }
+        for (PendingModel next : List.copyOf(pending)) {
+            try {
+                next.model.get(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException e) {
+                break;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (ExecutionException e) {
+                // This is logged below.
+            }
+            finish(next);
+        }
+        store().save();
     }
 
     /** Returns null if the blocks have not changed. */
@@ -349,6 +436,9 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
         }
     }
+
+    private record PendingModel(ServerSubLevel subLevel, KnownSubLevel known, int request, MovingParts parts,
+            List<LodPartMotion> motions, CompletableFuture<Result> model) {}
 
     record Result(long fingerprint, byte[] model, ModelHash hash, Vector3dc center, double radius) {}
 }

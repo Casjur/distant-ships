@@ -25,6 +25,8 @@ public final class KnownSubLevel {
     private final Pose3d pose = new Pose3d();
     private UUID group;
     private double groupSize = Double.MAX_VALUE;
+    private double reach;
+    private boolean isOutdated;
 
     @Nullable
     private byte[] model;
@@ -63,6 +65,8 @@ public final class KnownSubLevel {
         this.networkId = networkId;
         this.group = saved.group();
         this.groupSize = saved.groupSize();
+        this.reach = saved.reach();
+        this.isOutdated = saved.isOutdated();
         this.pose.set(saved.pose());
         this.model = saved.model();
         this.modelHash = model == null ? null : ModelHash.of(model);
@@ -130,6 +134,33 @@ public final class KnownSubLevel {
         }
     }
 
+    /**
+     * How far away Sable may have saved it, in blocks. Sable saves sub-levels that touch each other together, so a
+     * small one can be in the chunk of a very large one.
+     */
+    double reach() {
+        return Math.max(reach, groupSize);
+    }
+
+    void setReach(double newReach) {
+        if (reach != newReach) {
+            reach = newReach;
+            store.onUnsentChange(this);
+        }
+    }
+
+    /** Whether the blocks changed after the model was made. This is saved, in case the server stops before that. */
+    boolean isOutdated() {
+        return isOutdated;
+    }
+
+    void setOutdated(boolean newValue) {
+        if (isOutdated != newValue) {
+            isOutdated = newValue;
+            store.onUnsentChange(this);
+        }
+    }
+
     /** How the parts of the last model move. */
     List<LodPartMotion> partMotions() {
         return partMotions;
@@ -147,6 +178,10 @@ public final class KnownSubLevel {
 
     int requestModel() {
         return ++modelRequests;
+    }
+
+    boolean isLastRequest(int request) {
+        return request == modelRequests;
     }
 
     /** Notices when parts start to move differently. An unloaded sub-level keeps the last motion. */
@@ -208,6 +243,7 @@ public final class KnownSubLevel {
 
     SavedSubLevel toSaved() {
         return new SavedSubLevel(
-                id, group, groupSize, new Pose3d(pose), model, new Vector3d(modelCenter), modelRadius, partMotions);
+                id, group, groupSize, reach, new Pose3d(pose), isOutdated, model, new Vector3d(modelCenter),
+                modelRadius, partMotions);
     }
 }

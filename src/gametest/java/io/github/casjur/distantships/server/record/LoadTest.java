@@ -143,7 +143,7 @@ final class LoadTest {
             UUID id = new UUID(random.nextLong(), random.nextLong());
             Pose3d pose = new Pose3d(original.pose());
             pose.position().set(randomPosition(random));
-            store.add("loadtest", new SavedSubLevel(id, id, original.groupSize(), pose,
+            store.add("loadtest", new SavedSubLevel(id, id, original.groupSize(), 0, pose, false,
                     makeUnique(original.model(), random), original.modelCenter(), original.modelRadius(),
                     original.partMotions()));
             madeUp.add(id);

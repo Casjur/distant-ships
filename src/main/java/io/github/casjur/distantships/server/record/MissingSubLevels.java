@@ -21,7 +21,7 @@ import org.joml.Vector3dc;
  */
 final class MissingSubLevels {
     static final int TICKS_BETWEEN_ROUNDS = 60 * 20;
-    /** Sable can keep a sub-level in the chunk of another one that touches it. */
+    /** Extra, because sub-levels can move a bit after they were last seen. */
     private static final int MARGIN_BLOCKS = 64;
 
     private final SubLevelStore store;
@@ -59,7 +59,7 @@ final class MissingSubLevels {
         return subLevel.hasGroupSize()
                 && container.getSubLevel(subLevel.id()) == null
                 && container.getHoldingChunkMap().getHoldingSubLevel(subLevel.id()) == null
-                && areChunksLoaded(subLevel.pose().position(), subLevel.groupSize() + MARGIN_BLOCKS);
+                && areChunksLoaded(subLevel.pose().position(), subLevel.reach() + MARGIN_BLOCKS);
     }
 
     private boolean areChunksLoaded(Vector3dc center, double distance) {

@@ -41,9 +41,11 @@ public class MissingSubLevelTests {
         store.subLevels().stream().map(KnownSubLevel::id).toList().forEach(store::forget);
         UUID deleted = UUID.randomUUID();
         UUID farAway = UUID.randomUUID();
-        add(store, deleted, here);
-        add(store, farAway, here.add(100_000, 0, 0));
-        add(store, real.getUniqueId(), here);
+        UUID nextToHugeOne = UUID.randomUUID();
+        add(store, deleted, here, 0);
+        add(store, farAway, here.add(100_000, 0, 0), 0);
+        add(store, nextToHugeOne, here, 5000);
+        add(store, real.getUniqueId(), here, 0);
 
         MissingSubLevels missing = new MissingSubLevels(store, container, 0);
         int now = checkRound(missing, 0);
@@ -52,6 +54,8 @@ public class MissingSubLevelTests {
         helper.assertTrue(store.find(deleted) == null, "The deleted sub-level is still known");
         helper.assertTrue(store.find(farAway) != null, "A sub-level in chunks that are not loaded was forgotten");
         helper.assertTrue(store.find(real.getUniqueId()) != null, "A sub-level that exists was forgotten");
+        helper.assertTrue(store.find(nextToHugeOne) != null,
+                "A sub-level was forgotten that can be in a chunk that is not loaded");
         container.removeSubLevel(real, SubLevelRemovalReason.REMOVED);
         helper.succeed();
     }
@@ -64,9 +68,9 @@ public class MissingSubLevelTests {
         return end;
     }
 
-    private static void add(SubLevelStore store, UUID id, Vec3 position) {
+    private static void add(SubLevelStore store, UUID id, Vec3 position, double reach) {
         Pose3d pose = new Pose3d();
         pose.position().set(position.x, position.y, position.z);
-        store.add("test", new SavedSubLevel(id, id, SIZE, pose, null, new Vector3d(), 0, List.of()));
+        store.add("test", new SavedSubLevel(id, id, SIZE, reach, pose, false, null, new Vector3d(), 0, List.of()));
     }
 }
