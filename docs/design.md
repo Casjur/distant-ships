@@ -165,12 +165,22 @@ Known limits: a deleted sub-level can be visible as a model for up to half a sec
 ## Drawing
 
 Models are drawn the way Minecraft draws entities. Iris replaces that part of Minecraft, so shader packs light the models
-and add their own haze, without any code for Iris in this mod. Tested with Photon, Complementary Unbound and Mellow, by
+and add their own haze. The mod only asks Iris whether a shader pack is used. Tested with Photon, Complementary Unbound and Mellow, by
 day and by night, with and without Voxy.
 
-Minecraft's own fog is turned off for models, because it hides everything beyond the render distance. Shader packs do
-the same, so without Voxy, models beyond 60% of the render distance are drawn closer and smaller, which looks the same.
-Voxy moves the far plane and the fog away, so with Voxy most models are drawn where they really are.
+Minecraft's own fog is turned off for models, because it hides everything beyond the render distance. Where models are
+drawn depends on what else there is:
+
+- Normally, models are drawn where they really are. Minecraft cuts off everything beyond its far plane, so models use a
+  projection that reaches further. Its depth is made to match that of Minecraft around the render distance, so models and
+  other things cover each other correctly.
+- Shader packs hide everything beyond the render distance as well, using the depth. So with a shader pack, models beyond
+  60% of the render distance are drawn closer and smaller, which looks the same. Known limit: they can cover a real
+  sub-level that is closer by, but further away than that 60%.
+- Voxy moves the far plane and the fog away, so with Voxy most models are drawn where they really are, also with shaders.
+
+A model stays visible until Sable has prepared all blocks of the real sub-level for drawing, which takes from a few
+milliseconds up to seconds. It is at the position of the real one during that time.
 
 Not tested yet: whether Voxy's terrain hides models behind it. AeroSMP's version of Voxy gets its terrain from the
 server, so this cannot be seen in singleplayer. Voxy has no API and its license does not allow copying code.
