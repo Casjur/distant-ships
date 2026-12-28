@@ -11,7 +11,7 @@ import org.joml.Matrix4f;
  * the depth is exactly right at the render distance. Closer by, it is a bit too large, as if it were up to a quarter
  * further away.
  */
-public final class FarProjection {
+final class FarProjection {
     /** Beyond this many blocks, nothing is visible. */
     private static final float FAR = 100_000;
 
@@ -22,7 +22,7 @@ public final class FarProjection {
      * @param depthFar       the far plane of that projection
      * @param renderDistance in blocks
      */
-    public static Matrix4f extend(Matrix4f projection, float depthFar, float renderDistance) {
+    static Matrix4f extend(Matrix4f projection, float depthFar, float renderDistance) {
         float near = GameRenderer.PROJECTION_Z_NEAR;
         // With this near plane, both projections give the same depth at the render distance.
         float newNear = near * (1 - renderDistance / depthFar);
@@ -46,7 +46,7 @@ public final class FarProjection {
      * @param depthFar   the far plane of that projection
      * @param limit      that distance, in blocks. Not more than the far plane.
      */
-    public static Matrix4f squeeze(Matrix4f projection, float depthFar, float limit) {
+    static Matrix4f squeeze(Matrix4f projection, float depthFar, float limit) {
         float near = GameRenderer.PROJECTION_Z_NEAR;
         // The depth is a - b / distance. This makes it a - b / distance - b / limit.
         float b = 2 * depthFar * near / (depthFar - near);

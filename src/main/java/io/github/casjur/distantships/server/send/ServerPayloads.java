@@ -1,6 +1,7 @@
 package io.github.casjur.distantships.server.send;
 
 import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.network.LodClientHandler;
 import io.github.casjur.distantships.network.LodPayloads;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -14,8 +15,6 @@ final class ServerPayloads {
 
     @SubscribeEvent
     static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
-        LodPayloads.registerToClient(event, (payload, context) -> {}, (payload, context) -> {},
-                (payload, context) -> {}, (payload, context) -> {}, (payload, context) -> {},
-                (payload, context) -> {});
+        LodPayloads.registerToClient(event, new LodClientHandler() {});
     }
 }

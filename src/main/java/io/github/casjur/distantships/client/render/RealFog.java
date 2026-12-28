@@ -21,7 +21,7 @@ public record RealFog(double start, double nearest, double renderDistance, boole
         if (LodTerrain.HAS_VOXY) {
             return new RealFog(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, renderDistance, true);
         }
-        if (ShaderPacks.areUsed() || LodTerrain.HAS_DISTANT_HORIZONS) {
+        if (LodScene.isDepthSqueezed()) {
             // Every shader pack has its own fog. That of Photon is clearly visible at three quarters.
             // Distant Horizons also hides the real blocks there, behind its own terrain.
             return new RealFog(0.65 * renderDistance, 0.5 * renderDistance, renderDistance, true);

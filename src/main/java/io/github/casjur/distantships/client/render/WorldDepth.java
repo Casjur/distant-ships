@@ -20,10 +20,10 @@ import org.lwjgl.opengl.GL33C;
  * {@link FarProjection#squeeze}. Only use it on the render thread.
  *
  * <p>{@link #squeeze} gives everything that is already drawn the depth that it would have with the projection of the
- * models, and adds the terrain of mods like Voxy. After drawing the models, {@link #restore} gives everything except the
- * models its own depth back, because shader packs need that.
+ * models, and adds the terrain of mods like Voxy. After drawing the models, {@link #restore} gives everything except
+ * the models its own depth back, because shader packs need that.
  */
-public final class WorldDepth {
+final class WorldDepth {
     private static final String VERTEX_SHADER = """
             #version 150 core
             void main() {
@@ -64,7 +64,8 @@ public final class WorldDepth {
                     ivec2 pixel = ivec2(gl_FragCoord.xy / size * vec2(textureSize(terrain, 0)));
                     float depth = texelFetch(terrain, pixel, 0).r;
                     if (isTerrainReversed ? depth > 0.0 : depth < 1.0) {
-                        result = min(result, squeeze(terrainToSqueezed, isTerrainZeroToOne ? depth : depth * 2.0 - 1.0));
+                        depth = isTerrainZeroToOne ? depth : depth * 2.0 - 1.0;
+                        result = min(result, squeeze(terrainToSqueezed, depth));
                     }
                 }
                 return result;
@@ -113,7 +114,7 @@ public final class WorldDepth {
      * @param projection of the camera
      * @param squeezed   that the models are drawn with
      */
-    public void squeeze(Matrix4f projection, Matrix4f squeezed, @Nullable LodTerrain lodTerrain) {
+    void squeeze(Matrix4f projection, Matrix4f squeezed, @Nullable LodTerrain lodTerrain) {
         terrain = lodTerrain;
         worldToSqueezed = between(projection, squeezed);
         if (terrain != null) {
@@ -127,7 +128,7 @@ public final class WorldDepth {
     }
 
     /** Call this after drawing the models. */
-    public void restore() {
+    void restore() {
         withState(() -> {
             RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
             copyDepth(main, drawn);

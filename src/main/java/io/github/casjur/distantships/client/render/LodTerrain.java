@@ -13,13 +13,13 @@ import org.joml.Matrix4fc;
  * @param isReversed   whether a smaller depth is further away
  * @param isZeroToOne  whether depths are from 0 to 1 before they are stored, instead of from -1 to 1
  */
-public record LodTerrain(int texture, Matrix4fc projection, boolean isReversed, boolean isZeroToOne) {
-    public static final boolean HAS_VOXY = ModList.get().isLoaded("voxy");
-    public static final boolean HAS_DISTANT_HORIZONS = ModList.get().isLoaded("distanthorizons");
+record LodTerrain(int texture, Matrix4fc projection, boolean isReversed, boolean isZeroToOne) {
+    static final boolean HAS_VOXY = ModList.get().isLoaded("voxy");
+    static final boolean HAS_DISTANT_HORIZONS = ModList.get().isLoaded("distanthorizons");
 
     /** @return null if no terrain is drawn, or if its depth cannot be read */
     @Nullable
-    public static LodTerrain current() {
+    static LodTerrain current() {
         LodTerrain voxy = HAS_VOXY ? VoxyTerrain.current() : null;
         return voxy == null && HAS_DISTANT_HORIZONS ? DistantHorizonsTerrain.current() : voxy;
     }

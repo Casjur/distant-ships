@@ -10,26 +10,19 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  * to the client themselves, because only the client has code to handle them.
  */
 public final class LodPayloads {
-    /** Change this when the messages change. A client with another version can join, but gets no models. */
+    /** Change this when the messages change. A client with another version cannot join then. */
     private static final String VERSION = "7";
 
     private LodPayloads() {}
 
-    public static void registerToClient(
-            RegisterPayloadHandlersEvent event,
-            IPayloadHandler<LodSubLevelPayload> subLevelHandler,
-            IPayloadHandler<LodModelPayload> modelHandler,
-            IPayloadHandler<LodPosesPayload> posesHandler,
-            IPayloadHandler<LodPartsPayload> partsHandler,
-            IPayloadHandler<LodRemovePayload> removeHandler,
-            IPayloadHandler<LodClearPayload> clearHandler) {
+    public static void registerToClient(RegisterPayloadHandlersEvent event, LodClientHandler handler) {
         PayloadRegistrar registrar = registrar(event);
-        registrar.playToClient(LodSubLevelPayload.TYPE, LodSubLevelPayload.STREAM_CODEC, subLevelHandler);
-        registrar.playToClient(LodModelPayload.TYPE, LodModelPayload.STREAM_CODEC, modelHandler);
-        registrar.playToClient(LodPosesPayload.TYPE, LodPosesPayload.STREAM_CODEC, posesHandler);
-        registrar.playToClient(LodPartsPayload.TYPE, LodPartsPayload.STREAM_CODEC, partsHandler);
-        registrar.playToClient(LodRemovePayload.TYPE, LodRemovePayload.STREAM_CODEC, removeHandler);
-        registrar.playToClient(LodClearPayload.TYPE, LodClearPayload.STREAM_CODEC, clearHandler);
+        registrar.playToClient(LodSubLevelPayload.TYPE, LodSubLevelPayload.STREAM_CODEC, handler::onSubLevel);
+        registrar.playToClient(LodModelPayload.TYPE, LodModelPayload.STREAM_CODEC, handler::onModel);
+        registrar.playToClient(LodPosesPayload.TYPE, LodPosesPayload.STREAM_CODEC, handler::onPoses);
+        registrar.playToClient(LodPartsPayload.TYPE, LodPartsPayload.STREAM_CODEC, handler::onParts);
+        registrar.playToClient(LodRemovePayload.TYPE, LodRemovePayload.STREAM_CODEC, handler::onRemove);
+        registrar.playToClient(LodClearPayload.TYPE, LodClearPayload.STREAM_CODEC, handler::onClear);
     }
 
     /** @param requestHandler called on a network thread, because there is no need to bother the server thread */

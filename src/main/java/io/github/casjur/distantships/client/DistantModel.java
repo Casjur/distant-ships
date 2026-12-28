@@ -1,9 +1,6 @@
 package io.github.casjur.distantships.client;
 
-import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
-import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
-import dev.ryanhcode.sable.sublevel.render.SubLevelRenderData;
 import io.github.casjur.distantships.client.mesh.LodLevel;
 import io.github.casjur.distantships.client.render.LodBatch;
 import io.github.casjur.distantships.client.render.LodDraw;
@@ -20,7 +17,6 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -34,24 +30,12 @@ final class DistantModel implements AutoCloseable {
     private static final int MAX_COMBINABLE_QUADS = 2000;
     /** Parts that look smaller than this are not drawn. */
     private static final double MIN_PART_PIXELS = 4;
-    /** How long it takes to go back to the position from the server after following a real sub-level. */
-    private static final double FOLLOW_FADE_MILLIS = 1000;
-
-    /** Sable may not finish what cannot be seen, so do not wait for it longer than this. */
-    private static final long MAX_MILLIS_UNTIL_REPLACED = 10_000;
 
     private final UUID subLevelId;
     private final LodMotion motion;
     /** The same for all sub-levels that are connected to each other. */
     private UUID group;
-    /** How far the real sub-level, or one that it is connected to, was ahead of the motion when it was last seen. */
-    private final Vector3d lead = new Vector3d();
-    private long leadMillis;
-    /** The real sub-level, while Sable has it. */
-    @Nullable
-    private ClientSubLevel real;
-    private long realSinceMillis;
-    private boolean isRealReady;
+    private final RealSubLevel real = new RealSubLevel();
     /** The model that the sub-level should have. It may still have to be downloaded. */
     @Nullable
     private ModelHash modelHash;
@@ -107,7 +91,7 @@ final class DistantModel implements AutoCloseable {
 
     /** Prepares for a frame in which Sable does not have the sub-level. */
     void startFrame() {
-        real = null;
+        real.clear();
         isHidden = false;
         isCombined = false;
         coverFog = null;
@@ -116,11 +100,12 @@ final class DistantModel implements AutoCloseable {
     /**
      * Prepares for a frame in which Sable has the sub-level itself. That replaces the model, unless it is so far away
      * that fog hides it. The model has no fog, so it would seem to disappear when coming closer.
-     *
      */
     void startFrame(ClientSubLevel subLevel, Vec3 camera, RealFog fog, long nowMillis) {
-        followReal(subLevel.renderPose(), nowMillis);
-        boolean isReplaced = isReplacedBy(subLevel, nowMillis);
+        boolean isReplaced = real.update(subLevel, nowMillis);
+        if (body != null) {
+            real.measureLead(plotCenter, motion.center(nowMillis), nowMillis);
+        }
         double radius = body == null ? 0 : body.radius();
         double distance = center(nowMillis).distance(camera.x, camera.y, camera.z);
         coverFog = fog.hides(distance, radius) ? fog : null;
@@ -148,54 +133,14 @@ final class DistantModel implements AutoCloseable {
         isCombined = true;
     }
 
-    /**
-     * Remembers how far the real sub-level is ahead. Positions from the server are always a bit late, so without this,
-     * a moving sub-level would jump back when its model appears.
-     */
-    private void followReal(Pose3dc realPose, long nowMillis) {
-        if (body != null) {
-            realPose.transformPosition(plotCenter, lead).sub(motion.center(nowMillis));
-            leadMillis = nowMillis;
-        }
-    }
-
-    /**
-     * Whether Sable shows the sub-level itself. It needs some time to prepare the blocks after it receives them, and
-     * until then the model has to stay.
-     */
-    private boolean isReplacedBy(ClientSubLevel subLevel, long nowMillis) {
-        if (real != subLevel) {
-            real = subLevel;
-            realSinceMillis = nowMillis;
-            isRealReady = false;
-        }
-        // Once it is visible it stays visible, also while Sable prepares changed blocks.
-        boolean wasReady = isRealReady;
-        isRealReady = isRealReady || isPrepared(subLevel) || nowMillis - realSinceMillis > MAX_MILLIS_UNTIL_REPLACED;
-        // One frame later, so there is never a frame without either of them.
-        return wasReady;
-    }
-
-    private static boolean isPrepared(ClientSubLevel subLevel) {
-        BoundingBox3ic bounds = subLevel.getPlot().getBoundingBox();
-        SubLevelRenderData renderData = subLevel.getRenderData();
-        return renderData != null && SectionPos.betweenClosedStream(
-                        SectionPos.blockToSectionCoord(bounds.minX()), SectionPos.blockToSectionCoord(bounds.minY()),
-                        SectionPos.blockToSectionCoord(bounds.minZ()), SectionPos.blockToSectionCoord(bounds.maxX()),
-                        SectionPos.blockToSectionCoord(bounds.maxY()), SectionPos.blockToSectionCoord(bounds.maxZ()))
-                .allMatch(section -> renderData.isSectionCompiled(section.x(), section.y(), section.z()));
-    }
-
     /** Stays next to a connected sub-level that is really there, so there is no gap between them. */
     void follow(DistantModel other) {
-        lead.set(other.lead);
-        leadMillis = other.leadMillis;
+        real.copyLead(other.real);
     }
 
     /** Where to draw the middle of the body. */
     Vector3d center(long nowMillis) {
-        double fade = Math.max(0, 1 - (nowMillis - leadMillis) / FOLLOW_FADE_MILLIS);
-        return motion.center(nowMillis).fma(fade, lead);
+        return real.addLead(motion.center(nowMillis), nowMillis);
     }
 
     /** Goes up when the model changes, moves or is removed. */
