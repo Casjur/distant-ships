@@ -34,8 +34,8 @@ load the world around all of them. The players and extra ships are removed at th
 they are. Only use this in a test world, also because a crash can leave the extra ships behind.
 
 Closing a world while Minecraft is still making many chunks can hang forever at "Saving world". That also happens with
-everything of this mod turned off. After a load test there are many such chunks, so the load test finishes them first,
-which can take up to a minute.
+everything of this mod turned off. The development version therefore finishes them first, which can take up to a minute.
+The released mod does not do this.
 
 ## Making it again
 
