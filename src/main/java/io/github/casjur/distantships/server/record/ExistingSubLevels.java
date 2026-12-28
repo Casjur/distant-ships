@@ -257,12 +257,10 @@ final class ExistingSubLevels {
             List<UUID> group = new ArrayList<>(List.of(id));
             tag.getList("loading_dependencies", Tag.TAG_INT_ARRAY)
                     .forEach(other -> group.add(NbtUtils.loadUUID(other)));
-            double size = SubLevelRecorder.size(group.stream().filter(bounds::containsKey).map(bounds::get).toList());
-            if (size < minSize) {
-                continue;
-            }
+            List<BoundingBox3d> parts = group.stream().distinct().filter(bounds::containsKey).map(bounds::get).toList();
+            double groupSize = parts.size() == 1 ? 0 : SubLevelRecorder.size(parts);
             try {
-                SavedSubLevel subLevel = makeModel(tag, id, group.stream().min(UUID::compareTo).orElseThrow(), size);
+                SavedSubLevel subLevel = makeModel(tag, id, group.stream().min(UUID::compareTo).orElseThrow(), groupSize);
                 if (subLevel != null) {
                     subLevels.add(subLevel);
                 }
@@ -274,16 +272,28 @@ final class ExistingSubLevels {
         return subLevels;
     }
 
+    /**
+     * Returns null if it should be ignored.
+     *
+     * @param groupSize the size of everything that it touches together, or 0 if that is nothing
+     */
     @Nullable
-    private SavedSubLevel makeModel(CompoundTag tag, UUID id, UUID group, double size) {
+    private SavedSubLevel makeModel(CompoundTag tag, UUID id, UUID group, double groupSize) {
         Pose3d pose = SableNBTUtils.readPose3d(tag.getCompound("pose"));
         CompoundTag plot = tag.getCompound("plot");
         BlockSnapshot snapshot = readBlocks(plot, firstPlot, lowestSection);
         if (snapshot.sections().isEmpty() || !pose.position().isFinite() || !pose.rotationPoint().isFinite()) {
             return null;
         }
-        SubLevelRecorder.Result model = SubLevelRecorder.makeModel(snapshot, List.of(), 0);
         SavedSubLevel known = last.get(id);
+        double ownSize = SubLevelRecorder.ownSize(snapshot.min(), snapshot.max());
+        double size = Math.max(ownSize, groupSize);
+        // Debris can touch something larger without being a part of it. When reading again, the list tells that.
+        boolean isDebris = ownSize < minSize && !last.isEmpty() && known == null;
+        if (size < minSize || isDebris) {
+            return null;
+        }
+        SubLevelRecorder.Result model = SubLevelRecorder.makeModel(snapshot, List.of(), 0);
         boolean isSame = known != null && known.model() != null && hasSameBody(known.model(), model.model());
         return new SavedSubLevel(
                 id, group, size, size, pose, false, isSame ? known.model() : model.model(),

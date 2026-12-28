@@ -22,7 +22,6 @@ import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.server.ServerConfig;
 import io.github.casjur.distantships.server.ServerCost;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -256,7 +255,9 @@ public final class SubLevelRecorder implements SubLevelObserver {
                         center.x() + size, center.y() + size, center.z() + size), false);
             }
             store().forget(subLevel.getUniqueId());
-        } else if (store().find(subLevel.getUniqueId()) != null || !isTooSmall(size(subLevel))) {
+        } else if (isTooSmallToRemember((ServerSubLevel) subLevel)) {
+            store().forget(subLevel.getUniqueId());
+        } else {
             KnownSubLevel last = store().find(subLevel.getUniqueId());
             if (last == null || last.model() == null || outdated.contains(subLevel)) {
                 // The last chance to notice changes until it is loaded again. Copying the blocks takes time, so this is
@@ -266,7 +267,7 @@ public final class SubLevelRecorder implements SubLevelObserver {
             KnownSubLevel known = store().find(subLevel.getUniqueId());
             if (known != null && !known.hasGroupSize()) {
                 // It was never checked. Without a size, it would be sent to everyone.
-                known.setGroup(known.group(), size(subLevel));
+                known.setGroup(known.group(), ownSize(subLevel));
             }
             if (known != null) {
                 // It can be teleported just before this.
@@ -336,6 +337,16 @@ public final class SubLevelRecorder implements SubLevelObserver {
         }
     }
 
+    /**
+     * Whether to forget a sub-level that is unloaded. It can have become smaller since the last check. Others that it
+     * is connected to can be unloaded already, so those are looked up in the store.
+     */
+    private boolean isTooSmallToRemember(ServerSubLevel subLevel) {
+        KnownSubLevel known = store().find(subLevel.getUniqueId());
+        return isTooSmall(ownSize(subLevel))
+                && (known == null || store().isAlone(known));
+    }
+
     /** See {@link KnownSubLevel#reach}. Sable already keeps an unloaded sub-level when it tells that it is removed. */
     private double findReach(ServerSubLevel subLevel) {
         HoldingSubLevel held = SubLevelContainer.getContainer(level).getHoldingChunkMap()
@@ -359,7 +370,8 @@ public final class SubLevelRecorder implements SubLevelObserver {
             outdated.add(subLevel);
         }
         Collection<SubLevel> connected = SubLevelHelper.getConnectedChain(subLevel);
-        double size = size(connected.toArray(SubLevel[]::new));
+        double size = connected.size() == 1
+                ? ownSize(subLevel) : size(connected.stream().map(SubLevel::boundingBox).toList());
         if (isTooSmall(size)) {
             store().forget(subLevel.getUniqueId());
         } else {
@@ -377,11 +389,19 @@ public final class SubLevelRecorder implements SubLevelObserver {
         return size < ServerConfig.MIN_SIZE.get();
     }
 
-    /** Returns the longest side of the space that the sub-levels take up together, in blocks. */
-    private static double size(SubLevel... subLevels) {
-        return size(Arrays.stream(subLevels).map(SubLevel::boundingBox).toList());
+    /** Returns the longest side of a sub-level in blocks, however it is turned. */
+    private static double ownSize(SubLevel subLevel) {
+        BoundingBox3ic bounds = subLevel.getPlot().getBoundingBox();
+        return ownSize(new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ()),
+                new BlockPos(bounds.maxX(), bounds.maxY(), bounds.maxZ()));
     }
 
+    static double ownSize(BlockPos min, BlockPos max) {
+        BlockPos size = max.subtract(min);
+        return 1 + Math.max(size.getX(), Math.max(size.getY(), size.getZ()));
+    }
+
+    /** Returns the longest side of the space that connected sub-levels take up together, in blocks. */
     static double size(List<? extends BoundingBox3dc> parts) {
         BoundingBox3d bounds = new BoundingBox3d(parts.getFirst());
         parts.forEach(bounds::expandTo);

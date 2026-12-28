@@ -244,6 +244,12 @@ public final class SubLevelStore {
         }
     }
 
+    /** Whether no other sub-level is in the same group. This looks at all of them, so do not use it often. */
+    boolean isAlone(KnownSubLevel subLevel) {
+        return subLevels.values().stream()
+                .noneMatch(other -> other != subLevel && other.group().equals(subLevel.group()));
+    }
+
     boolean isKnown(KnownSubLevel subLevel) {
         return subLevels.get(subLevel.id()) == subLevel;
     }

@@ -101,6 +101,25 @@ public class ChangingTests {
                 .thenSucceed();
     }
 
+    /** Debris can lose more blocks, and be unloaded before the next check. */
+    @GameTest(template = "empty", batch = "shrink")
+    public static void subLevelThatBecameTooSmallIsForgotten(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, subLevel), "There is no model yet"))
+                .thenExecute(() -> {
+                    BoundingBox3ic all = subLevel.getPlot().getBoundingBox();
+                    BlockPos.betweenClosedStream(new BlockPos(all.minX() + 1, all.minY(), all.minZ()),
+                            new BlockPos(all.maxX(), all.maxY(), all.maxZ())).map(BlockPos::immutable).toList()
+                            .forEach(pos -> helper.getLevel().setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+                    SubLevelContainer.getContainer(helper.getLevel())
+                            .removeSubLevel(subLevel, SubLevelRemovalReason.UNLOADED);
+                    helper.assertTrue(store.find(subLevel.getUniqueId()) == null, "The debris is remembered");
+                })
+                .thenSucceed();
+    }
+
     /** Sable can unload a sub-level right after a teleport, because nobody is there. */
     @GameTest(template = "empty", timeoutTicks = 1500)
     public static void teleportedSubLevelIsNotLeftBehind(GameTestHelper helper) {
