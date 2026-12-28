@@ -4,6 +4,7 @@ import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodModelPayload;
 import io.github.casjur.distantships.network.LodPose;
+import io.github.casjur.distantships.network.LodPosesPayload;
 import io.github.casjur.distantships.network.LodSubLevelPayload;
 import io.github.casjur.distantships.server.send.PlayerView;
 import io.github.casjur.distantships.server.send.SubLevelIndex;
@@ -37,7 +38,7 @@ public class ChangedModelTests {
     @GameTest(template = "empty")
     public static void modelThatChangesBeforeItIsSentDoesNotWait(GameTestHelper helper) {
         SubLevelIndex index = new SubLevelIndex();
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         index.apply(changedTo(FIRST_MODEL));
         helper.assertValueEqual(hashes(update(view, index, PLAYER)), List.of(ModelHash.of(FIRST_MODEL)), "first told");
 
@@ -56,7 +57,7 @@ public class ChangedModelTests {
     @GameTest(template = "empty")
     public static void modelThatChangesAfterItIsSentWaits(GameTestHelper helper) {
         SubLevelIndex index = new SubLevelIndex();
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         index.apply(changedTo(FIRST_MODEL));
         update(view, index, PLAYER);
         view.request(List.of(NETWORK_ID));
@@ -67,8 +68,35 @@ public class ChangedModelTests {
         helper.succeed();
     }
 
+    /** Clients see more than two seconds without updates as standing still, whatever the settings are. */
+    @GameTest(template = "empty")
+    public static void farAwayMovementIsSentEveryTwoSeconds(GameTestHelper helper) {
+        for (int ticksBetweenUpdates : new int[] {10, 25, 40}) {
+            SubLevelIndex index = new SubLevelIndex();
+            PlayerView view = new PlayerView(ticksBetweenUpdates);
+            index.apply(changedTo(FIRST_MODEL));
+            update(view, index, PLAYER);
+            int ticksSinceLast = 0;
+            for (int i = 1; i <= 50; i++) {
+                index.apply(changedTo(FIRST_MODEL, 20 * i));
+                ticksSinceLast += ticksBetweenUpdates;
+                if (update(view, index, PLAYER).stream().anyMatch(LodPosesPayload.class::isInstance)) {
+                    ticksSinceLast = 0;
+                }
+                helper.assertTrue(ticksSinceLast < 40,
+                        "No movement for " + ticksSinceLast + " ticks at a rate of " + ticksBetweenUpdates);
+            }
+        }
+        helper.succeed();
+    }
+
     private static SubLevelChanges changedTo(byte[] model) {
-        SubLevelState state = new SubLevelState(ID, ID, 50, new LodPose(NETWORK_ID, new Vector3d(), new Quaternionf()),
+        return changedTo(model, 0);
+    }
+
+    private static SubLevelChanges changedTo(byte[] model, double z) {
+        SubLevelState state = new SubLevelState(
+                ID, ID, 50, new LodPose(NETWORK_ID, new Vector3d(0, 0, z), new Quaternionf()),
                 model, ModelHash.of(model), 25, List.of(), List.of());
         return new SubLevelChanges(false, List.of(state), IntList.of(), IntSet.of(NETWORK_ID));
     }

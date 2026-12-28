@@ -51,7 +51,7 @@ public class PlayerViewTests {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         UUID id = subLevel.getUniqueId();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
                 .thenExecute(() -> {
@@ -73,7 +73,7 @@ public class PlayerViewTests {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         UUID id = subLevel.getUniqueId();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
                 .thenExecute(() -> {
@@ -98,9 +98,9 @@ public class PlayerViewTests {
 
         UUID id = subLevel.getUniqueId();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
-        PlayerView farView = new PlayerView();
+        PlayerView farView = new PlayerView(10);
         Vec3 far = player.add(1100, 0, 0);
         AtomicLong farModels = new AtomicLong();
         helper.startSequence()
@@ -140,7 +140,7 @@ public class PlayerViewTests {
         List<ServerSubLevel> subLevels = Stream.generate(() -> TestSubLevels.assemble(helper)).limit(3).toList();
         List<UUID> ids = subLevels.stream().map(ServerSubLevel::getUniqueId).toList();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         Vector3dc position = subLevels.getFirst().logicalPose().position();
         Vec3 far = new Vec3(position.x() + 3000, 0, position.z());
         helper.startSequence()
@@ -162,7 +162,7 @@ public class PlayerViewTests {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         UUID id = subLevel.getUniqueId();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
         update(view, store, player);
         helper.startSequence()
@@ -179,7 +179,7 @@ public class PlayerViewTests {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         UUID id = subLevel.getUniqueId();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
@@ -220,7 +220,7 @@ public class PlayerViewTests {
         ServerSubLevel subLevel = TestSubLevels.assemble(helper);
         UUID id = subLevel.getUniqueId();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
@@ -241,7 +241,7 @@ public class PlayerViewTests {
                     helper.assertTrue(requestedModels(update(view, store, player)).isEmpty(), "Sent twice");
 
                     // Another player has to be told about the sub-level first.
-                    PlayerView other = new PlayerView();
+                    PlayerView other = new PlayerView(10);
                     other.request(List.of(networkId));
                     helper.assertTrue(requestedModels(update(other, store, player)).isEmpty(), "Sent too early");
 
@@ -263,7 +263,7 @@ public class PlayerViewTests {
         List<ServerSubLevel> subLevels = Stream.generate(() -> TestSubLevels.assemble(helper)).limit(3).toList();
         List<UUID> ids = subLevels.stream().map(ServerSubLevel::getUniqueId).toList();
         SubLevelStore store = SubLevelStore.get(helper.getLevel());
-        PlayerView view = new PlayerView();
+        PlayerView view = new PlayerView(10);
         Vector3dc position = subLevels.getFirst().logicalPose().position();
         Vec3 player = new Vec3(position.x(), 0, position.z());
         helper.startSequence()

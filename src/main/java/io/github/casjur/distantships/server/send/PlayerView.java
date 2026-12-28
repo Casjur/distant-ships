@@ -55,9 +55,9 @@ public final class PlayerView {
     /** About how many bytes it takes to tell a client about a sub-level. */
     private static final int BYTES_PER_SUB_LEVEL = 80;
 
-    /** Changed models beyond this distance are sent at most once per this many updates, which is 5 minutes. */
+    /** Changed models beyond this distance are sent at most once in this time. */
     private static final double SLOW_MODEL_DISTANCE = 1000;
-    private static final int UPDATES_BETWEEN_SLOW_MODELS = 600;
+    private static final int TICKS_BETWEEN_SLOW_MODELS = 5 * 60 * 20;
 
     /**
      * How far away changes in the movement of a part are sent for each block of its size. At that distance it is about
@@ -68,15 +68,21 @@ public final class PlayerView {
     /** Sub-levels beyond these distances get half and a quarter of the position updates. */
     private static final double HALF_RATE_DISTANCE = 1000;
     private static final double QUARTER_RATE_DISTANCE = 2000;
+    /** Clients see a longer time without updates as standing still. */
+    private static final int MAX_TICKS_BETWEEN_POSES = 40;
 
     /** How often to look for active sub-levels that came into range, went out of range or have a new model. */
-    private static final int UPDATES_BETWEEN_CHECKS = 10;
+    private static final int TICKS_BETWEEN_CHECKS = 5 * 20;
 
     /** Clients do not ask for more than this between two updates. Without a limit, they could fill up the memory. */
     private static final int MAX_NEW_REQUESTS = 100_000;
 
     /** A full scan is done each time the player has moved this many blocks. */
     private static final double MOVEMENT_BETWEEN_SCANS = 100;
+
+    private final int updatesBetweenSlowModels;
+    private final int updatesBetweenChecks;
+    private final int maxUpdatesBetweenPoses;
 
     /** What the player was told, by network id. */
     private final Int2ObjectMap<Sent> sent = new Int2ObjectOpenHashMap<>();
@@ -94,6 +100,14 @@ public final class PlayerView {
     @Nullable
     private Vec3 lastScanPosition;
     private int lastRemovals;
+    private double lastMaxDistance;
+
+    /** @param ticksBetweenUpdates how often {@link #update} is called */
+    public PlayerView(int ticksBetweenUpdates) {
+        updatesBetweenSlowModels = TICKS_BETWEEN_SLOW_MODELS / ticksBetweenUpdates;
+        updatesBetweenChecks = TICKS_BETWEEN_CHECKS / ticksBetweenUpdates;
+        maxUpdatesBetweenPoses = MAX_TICKS_BETWEEN_POSES / ticksBetweenUpdates;
+    }
 
     /**
      * Sends everything that is due.
@@ -106,7 +120,9 @@ public final class PlayerView {
             Consumer<CustomPacketPayload> out) {
         updates++;
         takeRequests();
-        if (isScanDue(player)) {
+        // Someone can change the settings while people are playing.
+        if (isScanDue(player) || lastMaxDistance != maxDistance) {
+            lastMaxDistance = maxDistance;
             lastScanPosition = player;
             lastRemovals = index.removals();
             removeOld(new IntArrayList(sent.keySet()), index, player, maxDistance, out);
@@ -120,7 +136,7 @@ public final class PlayerView {
                 removeOld(new IntArrayList(sent.keySet()), index, player, maxDistance, out);
                 findMovable(index);
             }
-            boolean isCheckDue = updates % UPDATES_BETWEEN_CHECKS == 0;
+            boolean isCheckDue = updates % updatesBetweenChecks == 0;
             if (isCheckDue) {
                 List<SubLevelState> active = index.active();
                 removeOld(active.stream().map(SubLevelState::networkId).toList(), index, player, maxDistance, out);
@@ -222,7 +238,7 @@ public final class PlayerView {
     private boolean isChangeDue(SubLevelState subLevel, Sent last, double distance) {
         return (!last.modelHash.equals(subLevel.modelHash()) || !last.group.equals(subLevel.group()))
                 && (last.isModelGone || distance < SLOW_MODEL_DISTANCE
-                        || updates - last.update >= UPDATES_BETWEEN_SLOW_MODELS);
+                        || updates - last.update >= updatesBetweenSlowModels);
     }
 
     private static double range(double groupSize, double maxDistance) {
@@ -306,7 +322,7 @@ public final class PlayerView {
 
     private boolean isPoseDue(double distance) {
         int interval = distance < HALF_RATE_DISTANCE ? 1 : distance < QUARTER_RATE_DISTANCE ? 2 : 4;
-        return updates % interval == 0;
+        return updates % Math.min(interval, maxUpdatesBetweenPoses) == 0;
     }
 
     private static boolean isMovementVisible(SubLevelState subLevel, LodPose last, double distance) {

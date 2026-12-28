@@ -76,9 +76,9 @@ final class DistantModels {
     /** The network ids of models that the server still has to be asked for. */
     private static final IntList REQUESTS = new IntArrayList();
 
-    private static final long MAX_CACHE_BYTES = 100 * 1024 * 1024;
     private static final ModelCache CACHE =
-            new ModelCache(FMLPaths.GAMEDIR.get().resolve(DistantShips.MODID).resolve("models"), MAX_CACHE_BYTES);
+            new ModelCache(FMLPaths.GAMEDIR.get().resolve(DistantShips.MODID).resolve("models"),
+                    () -> ClientConfig.CACHE_MEGABYTES.get() * 1024L * 1024);
 
     /** Models do not get close quickly enough to look at this in every frame. */
     private static final long MILLIS_BETWEEN_TEXTURE_UPDATES = 100;
@@ -146,7 +146,7 @@ final class DistantModels {
 
     @SubscribeEvent
     static void onClientTick(ClientTickEvent.Post event) {
-        if (!REQUESTS.isEmpty()) {
+        if (!REQUESTS.isEmpty() && ClientConfig.SHOW.get()) {
             IntList next = REQUESTS.subList(0, Math.min(REQUESTS.size(), LodRequestPayload.MAX_IDS));
             PacketDistributor.sendToServer(new LodRequestPayload(List.copyOf(next)));
             next.clear();
@@ -255,7 +255,8 @@ final class DistantModels {
     @SubscribeEvent
     static void onRenderLevel(RenderLevelStageEvent event) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES || MODELS.isEmpty() || level == null) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES || MODELS.isEmpty() || level == null
+                || !ClientConfig.SHOW.get()) {
             return;
         }
 
@@ -273,6 +274,7 @@ final class DistantModels {
         STILL_MODELS.update(MODELS.values(), camera, pixelsPerBlockAtOneBlock, now);
 
         followConnected(followReal(level, camera, now), now);
+        hideUnwanted(camera, pixelsPerBlockAtOneBlock, now);
         if (now - lastTextureUpdateMillis >= MILLIS_BETWEEN_TEXTURE_UPDATES) {
             lastTextureUpdateMillis = now;
             for (DistantModel model : MODELS.values()) {
@@ -298,6 +300,17 @@ final class DistantModels {
             worldDepth.restore();
         } else {
             LodMesh.drawAll(draws, projection);
+        }
+    }
+
+    private static void hideUnwanted(Vec3 camera, double pixelsPerBlockAtOneBlock, long nowMillis) {
+        int maxDistance = ClientConfig.MAX_DISTANCE.get();
+        int minPixels = ClientConfig.MIN_PIXELS.get();
+        // There can be thousands of models, so do not look at them if everything is shown.
+        if (maxDistance < ClientConfig.MAX_DISTANCE.getDefault() || minPixels > 0) {
+            for (DistantModel model : MODELS.values()) {
+                model.hideIfUnwanted(camera, maxDistance, minPixels, pixelsPerBlockAtOneBlock, nowMillis);
+            }
         }
     }
 

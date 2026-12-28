@@ -18,6 +18,15 @@ public final class ServerConfig {
             .comment("How fast models are sent to each player, for example after joining.",
                     "A model is only sent again when its blocks change.")
             .defineInRange("model_kilobytes_per_second", 64, 1, 10_000);
+    public static final ModConfigSpec.IntValue TICKS_BETWEEN_UPDATES = BUILDER
+            .comment("How often players get new positions, in ticks. With a higher value, this mod takes less time and",
+                    "traffic, but distant sub-levels react later when they turn or stop.")
+            .worldRestart()
+            .defineInRange("ticks_between_updates", 10, 10, 40);
+    public static final ModConfigSpec.BooleanValue MOVING_PARTS = BUILDER
+            .comment("Include parts that move separately, such as propellers. Without this, they are missing far away.",
+                    "After a change, a sub-level keeps its old model until it is loaded again.")
+            .define("moving_parts", true);
     public static final ModConfigSpec.BooleanValue READ_EXISTING = BUILDER
             .comment("Read the sub-levels that existed before this mod was installed from the files of Sable.",
                     "This happens once, when the server starts. The files are not changed.",

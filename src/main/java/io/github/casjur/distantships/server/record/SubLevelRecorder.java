@@ -21,7 +21,6 @@ import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.server.ServerConfig;
 import io.github.casjur.distantships.server.ServerCost;
-import io.github.casjur.distantships.server.send.LodSender;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -211,7 +210,7 @@ final class SubLevelRecorder implements SubLevelObserver {
             ticksUntilNextRound = TICKS_BETWEEN_ROUNDS;
         }
 
-        if (now % LodSender.TICKS_BETWEEN_UPDATES == 0) {
+        if (now % ServerConfig.TICKS_BETWEEN_UPDATES.get() == 0) {
             store().updatePoses();
         }
 

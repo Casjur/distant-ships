@@ -25,12 +25,12 @@ public class ModelCacheTests {
         Path folder = Files.createTempDirectory("distantships");
         byte[] model = {1, 2, 3};
         ModelHash hash = ModelHash.of(model);
-        ModelCache cache = new ModelCache(folder, 1_000_000);
+        ModelCache cache = new ModelCache(folder, () -> 1_000_000);
         helper.assertTrue(cache.read(hash).join() == null, "There is a model before it was written");
         cache.write(hash, model);
         cache.write(hash, model);
         helper.assertTrue(Arrays.equals(cache.read(hash).join(), model), "The model is different");
-        helper.assertTrue(Arrays.equals(new ModelCache(folder, 1_000_000).read(hash).join(), model),
+        helper.assertTrue(Arrays.equals(new ModelCache(folder, () -> 1_000_000).read(hash).join(), model),
                 "The model is gone after a restart");
 
         helper.assertValueEqual(files(folder).size(), 1, "files");
@@ -46,7 +46,7 @@ public class ModelCacheTests {
     public static void cacheRemovesOldestModels(GameTestHelper helper) throws IOException {
         Path folder = Files.createTempDirectory("distantships");
         // Each file counts as 4096 bytes, so there is only space for 10.
-        ModelCache cache = new ModelCache(folder, 10 * 4096);
+        ModelCache cache = new ModelCache(folder, () -> 10 * 4096);
         List<ModelHash> hashes = IntStream.range(0, 12).mapToObj(i -> {
             byte[] model = {(byte) i};
             cache.write(ModelHash.of(model), model).join();

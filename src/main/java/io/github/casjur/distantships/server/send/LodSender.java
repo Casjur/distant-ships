@@ -3,6 +3,7 @@ package io.github.casjur.distantships.server.send;
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.network.LodPayloads;
 import io.github.casjur.distantships.network.LodRequestPayload;
+import io.github.casjur.distantships.server.ServerConfig;
 import io.github.casjur.distantships.server.ServerCost;
 import java.util.HashMap;
 import java.util.Map;
@@ -21,10 +22,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** Starts a round of a {@link LevelSender} for each level twice per second, and passes on what players ask for. */
 @EventBusSubscriber(modid = DistantShips.MODID)
-public final class LodSender {
-    public static final int TICKS_BETWEEN_UPDATES = 10;
-    static final int UPDATES_PER_SECOND = 20 / TICKS_BETWEEN_UPDATES;
-
+final class LodSender {
     private static final Map<ServerLevel, LevelSender> SENDERS = new HashMap<>();
     private static final Map<UUID, LevelView> VIEWS = new ConcurrentHashMap<>();
 
@@ -46,7 +44,7 @@ public final class LodSender {
     @SubscribeEvent
     static void onLevelTick(LevelTickEvent.Post event) {
         if (event.getLevel() instanceof ServerLevel level
-                && level.getServer().getTickCount() % TICKS_BETWEEN_UPDATES == 0) {
+                && level.getServer().getTickCount() % ServerConfig.TICKS_BETWEEN_UPDATES.get() == 0) {
             long start = System.nanoTime();
             SENDERS.computeIfAbsent(level, LevelSender::new).startRound();
             ServerCost.addSince(start);
@@ -58,7 +56,7 @@ public final class LodSender {
         LevelView current = VIEWS.get(player.getUUID());
         if (current == null || current.level != level) {
             // Clients forget all models when they change levels, so start over as well.
-            current = new LevelView(level, new PlayerView());
+            current = new LevelView(level, new PlayerView(ServerConfig.TICKS_BETWEEN_UPDATES.get()));
             VIEWS.put(player.getUUID(), current);
         }
         return current.view;

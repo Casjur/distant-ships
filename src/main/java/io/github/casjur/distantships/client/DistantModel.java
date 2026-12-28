@@ -128,6 +128,16 @@ final class DistantModel implements AutoCloseable {
         isCombined = false;
     }
 
+    /** Hides the model in this frame if it is too far away or too small for the settings of the player. */
+    void hideIfUnwanted(
+            Vec3 camera, double maxDistance, double minPixels, double pixelsPerBlockAtOneBlock, long nowMillis) {
+        if (body != null) {
+            double distance = center(nowMillis).distance(camera.x, camera.y, camera.z);
+            isHidden |= distance > maxDistance
+                    || 2 * body.radius() * pixelsPerBlockAtOneBlock < minPixels * distance;
+        }
+    }
+
     /** Whether the body may be drawn as part of a larger mesh in this frame. */
     boolean canBeCombined() {
         return !isHidden && coverFog == null && !isTextured();
@@ -329,6 +339,7 @@ final class DistantModel implements AutoCloseable {
         if (!isCombined && isVisible(center, body, shrink, camera, frustum)) {
             body.draw(modelView, pivotToCamera(center, shrink), rotation, pixelsPerBlock, draws, batch);
         }
+        boolean isTurning = ClientConfig.TURNING_PARTS.get();
         for (DistantPart part : parts) {
             if (part.piece().isEmpty() || part.piece().radius() * 2 * pixelsPerBlock < MIN_PART_PIXELS) {
                 continue;
@@ -336,7 +347,7 @@ final class DistantModel implements AutoCloseable {
             Vector3d fromBody = new Vector3d(part.position(nowMillis)).sub(halfSize);
             Vector3d position = rotation.transform(fromBody).mul(shrink).add(center);
             if (isVisible(position, part.piece(), shrink, camera, frustum)) {
-                Quaternionf partRotation = rotation.mul(part.rotation(nowMillis), new Quaternionf());
+                Quaternionf partRotation = rotation.mul(part.rotation(nowMillis, isTurning), new Quaternionf());
                 part.piece().draw(
                         modelView, pivotToCamera(position, shrink), partRotation, pixelsPerBlock, draws, batch);
             }
@@ -368,13 +379,14 @@ final class DistantModel implements AutoCloseable {
         }
         double distance = Math.max(center(nowMillis).distance(camera.x, camera.y, camera.z), 1);
         double pixelsPerBlock = pixelsPerBlockAtOneBlock / distance;
-        isCloseEnoughForTextures = pixelsPerBlock >= LodPiece.MIN_TEXTURED_PIXELS;
+        double minPixels = ClientConfig.MIN_TEXTURED_PIXELS.get();
+        isCloseEnoughForTextures = pixelsPerBlock >= minPixels;
         if (isCloseEnoughForTextures) {
             if (!isTexturedMeshRequested) {
                 isTexturedMeshRequested = true;
                 requests.accept(this);
             }
-        } else if (pixelsPerBlock < LodPiece.MIN_TEXTURED_PIXELS / 2) {
+        } else if (pixelsPerBlock < minPixels / 2) {
             body.setTexturedMesh(null);
             parts.forEach(part -> part.piece().setTexturedMesh(null));
             isTexturedMeshRequested = false;

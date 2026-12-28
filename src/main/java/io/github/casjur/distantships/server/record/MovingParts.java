@@ -7,6 +7,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import io.github.casjur.distantships.model.BlockSnapshot;
 import io.github.casjur.distantships.network.LodPartMotion;
+import io.github.casjur.distantships.server.ServerConfig;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -35,6 +36,9 @@ public record MovingParts(BlockPos origin, List<KinematicContraption> contraptio
     private static final double MIN_SPIN_CHANGE = 0.05;
 
     static MovingParts of(ServerSubLevel subLevel, BlockPos origin) {
+        if (!ServerConfig.MOVING_PARTS.get()) {
+            return NONE;
+        }
         List<KinematicContraption> contraptions = ((ServerLevelPlot) subLevel.getPlot()).getContraptions().stream()
                 .filter(contraption -> contraption.sable$isValid() && volume(contraption) <= MAX_BLOCKS)
                 .sorted(Comparator.comparingLong(MovingParts::volume).reversed())

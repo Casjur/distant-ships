@@ -6,7 +6,7 @@ for servers where players can see far with an LOD mod like Voxy, but ships disap
 terrain does.
 
 **Status:** early development. Distant ships are visible, including large propellers and other moving parts.
-They work with shaders, but have not been tested on a real server or with Voxy's terrain yet.
+They work with shaders and Voxy, but have not been tested on a real server yet.
 
 ## Goals
 
@@ -21,6 +21,13 @@ The approach is described in [docs/design.md](docs/design.md).
 - Minecraft 1.21.1 with NeoForge 21.1.229 or newer
 - Sable 2.0.3 or newer
 - Installed on both the server and the client
+
+## Settings
+
+- **Players:** in the game, open *Mods*, choose *Distant Ships* and click *Config*.
+- **Servers:** `config/distantships-server.toml`. The comments in the file explain each setting.
+
+`/distantships status` shows operators how much time the mod takes on the server.
 
 ## Development
 

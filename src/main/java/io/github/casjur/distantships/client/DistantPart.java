@@ -45,8 +45,19 @@ final class DistantPart {
         return startPosition.lerp(motion.position(), progress(nowMillis), new Vector3f());
     }
 
-    /** The rotation relative to the body. */
-    Quaternionf rotation(long nowMillis) {
+    /**
+     * The rotation relative to the body.
+     *
+     * @param isTurning whether parts that keep turning should do so
+     */
+    Quaternionf rotation(long nowMillis, boolean isTurning) {
+        if (!isTurning && motion.spin().length() > 0) {
+            return new Quaternionf(motion.rotation());
+        }
+        return rotation(nowMillis);
+    }
+
+    private Quaternionf rotation(long nowMillis) {
         Quaternionf target = motion.rotationAfter((nowMillis - startMillis) / 1000.0);
         return motion.spin().length() > 0 ? target : startRotation.slerp(target, progress(nowMillis), target);
     }

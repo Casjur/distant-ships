@@ -15,9 +15,6 @@ import org.joml.Vector3dc;
 
 /** The body of a model or one of its moving parts, in all levels of detail. Only use it on the render thread. */
 final class LodPiece implements AutoCloseable {
-    /** A block has to be this many pixels wide to show its texture. */
-    static final double MIN_TEXTURED_PIXELS = 3;
-
     /** Starts with the most detailed one. */
     private final List<Level> levels;
     /** From the point that the piece turns around to its lowest corner. */
@@ -78,7 +75,7 @@ final class LodPiece implements AutoCloseable {
      */
     void draw(Matrix4f modelView, Matrix4f pivotToCamera, Quaternionf rotation, double pixelsPerBlock,
             List<LodDraw> draws, LodBatch batch) {
-        boolean isTextured = texturedMesh != null && pixelsPerBlock >= MIN_TEXTURED_PIXELS;
+        boolean isTextured = texturedMesh != null && pixelsPerBlock >= ClientConfig.MIN_TEXTURED_PIXELS.get();
         Level level = isTextured ? levels.getFirst() : chooseLevel(pixelsPerBlock);
         Matrix4f transform = pivotToCamera.mul(cellsToPivot(level, rotation), new Matrix4f());
         if (isTextured) {

@@ -146,7 +146,7 @@ Models are sent separately, because most players already have them. The server o
 half of its SHA-256. The client looks for it on its disk, and asks the server for the models that are not there. The server
 only sends a model that it told that player about, and only once each time, so nobody can make it send more than that.
 
-- Twice per second there is a round, in which all players of a level get an update. The server thread only collects what
+- Twice per second (a setting) there is a round, in which all players of a level get an update. The server thread only collects what
   changed and where the players are. Another thread has its own copy of the list, finds out what each player needs and
   sends it. A round only starts when the last one is finished, so if the server is too busy, there are fewer updates and
   no work piles up.
@@ -171,7 +171,7 @@ Models on the client are in `distantships/models` in the folder of the game, in 
 
 - A changed model has another hash, so an old one can never be used by mistake. Sub-levels that look the same share a
   file, also on different servers.
-- When the folder is larger than 100 MB while joining a server, the models that were not used for the longest time are
+- When the folder is larger than 100 MB (a setting) while joining a server, the models that were not used for the longest time are
   removed.
 - The host of a world does not use it, because then nothing goes over the internet.
 - Another thread uses the files. Reading 10,000 small models takes 3.6 seconds, and writing them 15 seconds.
@@ -195,7 +195,7 @@ Considered, but not worth it for now:
 - **Sending only the changed blocks.** It saves a few kilobytes per minute, but the client would have to keep all
   blocks in memory, still has to make the whole mesh, and could end up with a wrong model after a missed change.
 
-Server owners can set the distance and the speed in `config/distantships-server.toml`.
+The distance and the speed are [settings](#settings).
 
 Known limits: a deleted sub-level can be visible as a model for up to half a second.
 
@@ -296,6 +296,20 @@ that is made again in every frame. Extra time per frame for 1,000 of them in vie
 
 Models with textures and larger ones that move are still drawn separately.
 
+## Settings
+
+Players find theirs in the list of mods, so there is nothing new in the menu with options. They are saved in
+`config/distantships-client.toml`. Server owners use `config/distantships-server.toml`. The comments in those files explain
+each setting.
+
+- Most changes work right away. `ticks_between_updates` and `read_existing_sub_levels` need a restart, and `min_size` and
+  `moving_parts` only affect a sub-level when it is checked or loaded again.
+- Positions are sent at most twice per second, because clients do not get smoother with more. With fewer updates, far away
+  sub-levels do not get even fewer, because clients see more than two seconds without updates as standing still.
+- Clients only hide what they do not want to see. The server does not know their settings, so that saves no traffic. Only
+  if everything is hidden, clients do not ask for models.
+- Values that only make sense together, such as those for large meshes, are not settings.
+
 ## Moving parts
 
 Builds can have hundreds of moving parts, such as a dragon with many segments. There are two kinds.
@@ -392,8 +406,7 @@ Copycats do not connect their textures the way a player may have set them.
    terrain to AeroSMP's version of Voxy.
 6. Done: large numbers of sub-levels, up to tens of thousands.
 7. Fix the [blocks that look wrong](#blocks-that-look-wrong). The most noticeable ones are done.
-8. Near the end: more settings, such as whether parts turn, how small a part or sub-level may look before it is left out,
-   from how close textures are shown, and how much space saved models may take up.
+8. Done: [settings](#settings) for players and server owners.
 
 ## Open questions
 

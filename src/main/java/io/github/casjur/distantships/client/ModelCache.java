@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.LongSupplier;
 import javax.annotation.Nullable;
 import net.minecraft.Util;
 import net.minecraft.util.thread.ProcessorMailbox;
@@ -33,10 +34,11 @@ final class ModelCache {
     private static final double SIZE_AFTER_CLEANING = 0.8;
 
     private final Path folder;
-    private final long maxBytes;
+    private final LongSupplier maxBytes;
     private final ProcessorMailbox<Runnable> thread = ProcessorMailbox.create(Util.ioPool(), "distantships-cache");
 
-    ModelCache(Path folder, long maxBytes) {
+    /** @param maxBytes can change at any time. With 0, nothing is saved. */
+    ModelCache(Path folder, LongSupplier maxBytes) {
         this.folder = folder;
         this.maxBytes = maxBytes;
     }
@@ -72,6 +74,9 @@ final class ModelCache {
     }
 
     private void writeNow(ModelHash hash, byte[] model) {
+        if (maxBytes.getAsLong() == 0) {
+            return;
+        }
         Path path = path(hash);
         try {
             if (!Files.exists(path)) {
@@ -106,12 +111,13 @@ final class ModelCache {
                 }
             });
             long total = files.stream().mapToLong(CachedFile::bytes).sum();
-            if (total <= maxBytes) {
+            long max = maxBytes.getAsLong();
+            if (total <= max) {
                 return;
             }
             files.sort(Comparator.comparing(CachedFile::lastUsed));
             for (CachedFile file : files) {
-                if (total <= maxBytes * SIZE_AFTER_CLEANING) {
+                if (total <= max * SIZE_AFTER_CLEANING) {
                     break;
                 }
                 Files.deleteIfExists(file.path());

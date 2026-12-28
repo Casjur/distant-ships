@@ -8,6 +8,7 @@ import io.github.casjur.distantships.server.record.SubLevelChanges;
 import io.github.casjur.distantships.server.record.SubLevelStore;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.SharedConstants;
 import net.minecraft.Util;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -50,7 +51,8 @@ final class LevelSender {
         SubLevelChanges newChanges = store.takeChanges();
         SubLevelChanges changes = isIndexOutdated ? store.all() : newChanges;
         int maxDistance = ServerConfig.MAX_DISTANCE.get();
-        int maxModelBytes = ServerConfig.MODEL_KILOBYTES_PER_SECOND.get() * 1024 / LodSender.UPDATES_PER_SECOND;
+        int maxModelBytes = ServerConfig.MODEL_KILOBYTES_PER_SECOND.get() * 1024
+                * ServerConfig.TICKS_BETWEEN_UPDATES.get() / SharedConstants.TICKS_PER_SECOND;
         round = CompletableFuture.runAsync(() -> {
             long start = System.nanoTime();
             isIndexOutdated = true;
