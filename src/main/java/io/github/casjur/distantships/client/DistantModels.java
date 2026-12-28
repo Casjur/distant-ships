@@ -33,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.Nullable;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -44,7 +45,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -77,7 +77,9 @@ final class DistantModels {
     private static final StillModels STILL_MODELS = new StillModels();
     private static final LodBatch BATCH = new LodBatch();
 
-    private static final boolean HAS_VOXY = ModList.get().isLoaded("voxy");
+    /** Null until it is needed. */
+    @Nullable
+    private static WorldDepth worldDepth;
 
     private DistantModels() {}
 
@@ -247,17 +249,15 @@ final class DistantModels {
             return;
         }
 
-        // Shader packs use the depth to add fog, and Voxy to combine its terrain with everything else.
-        boolean isFarProjected = !HAS_VOXY && !ShaderPacks.areUsed();
-        double maxDistance = isFarProjected ? Double.MAX_VALUE : maxDrawDistance();
-        Matrix4f projection = isFarProjected ? farProjection(event.getProjectionMatrix()) : event.getProjectionMatrix();
-        Frustum frustum = event.getFrustum();
+        // Shader packs use the depth to add fog, and Voxy has terrain with a depth of its own.
+        boolean isSqueezed = VoxyDepth.HAS_VOXY || ShaderPacks.areUsed();
+        Matrix4f projection = isSqueezed
+                ? squeezedProjection(event.getProjectionMatrix())
+                : farProjection(event.getProjectionMatrix());
         long now = Util.getMillis();
         Vec3 camera = event.getCamera().getPosition();
-        if (isFarProjected) {
-            frustum = new Frustum(event.getModelViewMatrix(), projection);
-            frustum.prepare(camera.x, camera.y, camera.z);
-        }
+        Frustum frustum = new Frustum(event.getModelViewMatrix(), projection);
+        frustum.prepare(camera.x, camera.y, camera.z);
         double pixelsPerBlockAtOneBlock =
                 event.getProjectionMatrix().m11() * Minecraft.getInstance().getWindow().getHeight() / 2;
         STILL_MODELS.update(MODELS.values(), camera, pixelsPerBlockAtOneBlock, now);
@@ -271,13 +271,24 @@ final class DistantModels {
         }
 
         List<LodDraw> draws = new ArrayList<>();
-        STILL_MODELS.prepare(camera, event.getModelViewMatrix(), frustum, maxDistance, draws);
+        STILL_MODELS.prepare(camera, event.getModelViewMatrix(), frustum, draws);
         for (DistantModel model : MODELS.values()) {
-            model.prepare(camera, event.getModelViewMatrix(), pixelsPerBlockAtOneBlock, frustum, maxDistance, now,
-                    draws, BATCH);
+            model.prepare(camera, event.getModelViewMatrix(), pixelsPerBlockAtOneBlock, frustum, now, draws, BATCH);
         }
         BATCH.finish(event.getModelViewMatrix(), draws);
-        LodMesh.drawAll(draws, projection);
+        if (draws.isEmpty()) {
+            return;
+        }
+        if (isSqueezed) {
+            if (worldDepth == null) {
+                worldDepth = new WorldDepth();
+            }
+            worldDepth.squeeze(event.getProjectionMatrix(), projection, VoxyDepth.get());
+            LodMesh.drawAll(draws, projection);
+            worldDepth.restore();
+        } else {
+            LodMesh.drawAll(draws, projection);
+        }
     }
 
     private static Matrix4f farProjection(Matrix4f projection) {
@@ -286,13 +297,13 @@ final class DistantModels {
     }
 
     /**
-     * Minecraft cannot draw beyond its far plane, and most shader packs hide everything beyond the render distance in
-     * fog. Voxy moves both of them further away, and drawing models where they really are lets its terrain hide them.
+     * Most shader packs hide everything beyond the render distance in fog, using the depth. Voxy moves that fog and the
+     * far plane further away.
      */
-    private static double maxDrawDistance() {
-        return HAS_VOXY
-                ? Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75
-                : Minecraft.getInstance().gameRenderer.getRenderDistance() * 0.6;
+    private static Matrix4f squeezedProjection(Matrix4f projection) {
+        GameRenderer renderer = Minecraft.getInstance().gameRenderer;
+        float limit = VoxyDepth.HAS_VOXY ? renderer.getDepthFar() * 0.75f : renderer.getRenderDistance() * 0.6f;
+        return FarProjection.squeeze(projection, renderer.getDepthFar(), limit);
     }
 
     /**
@@ -303,12 +314,11 @@ final class DistantModels {
     private static Set<DistantModel> followReal(ClientLevel level, Vec3 camera, long nowMillis) {
         Set<DistantModel> following = new HashSet<>();
         ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
-        double renderDistance =
-                HAS_VOXY ? Double.POSITIVE_INFINITY : Minecraft.getInstance().gameRenderer.getRenderDistance();
+        RealFog fog = RealFog.current();
         for (DistantModel model : MODELS.values()) {
             if (container != null && container.getSubLevel(model.subLevelId()) instanceof ClientSubLevel subLevel
                     && subLevel.isFinalized()) {
-                model.startFrame(subLevel, camera, renderDistance, nowMillis);
+                model.startFrame(subLevel, camera, fog, nowMillis);
                 following.add(model);
             } else {
                 model.startFrame();

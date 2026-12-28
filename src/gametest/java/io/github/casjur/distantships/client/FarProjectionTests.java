@@ -63,6 +63,21 @@ public class FarProjectionTests {
         helper.succeed();
     }
 
+    /** Shader packs hide what seems to be beyond the render distance. */
+    @GameTest(template = "empty")
+    public static void squeezedDepthStaysWithinTheLimit(GameTestHelper helper) {
+        float limit = 0.6f * RENDER_DISTANCE;
+        Matrix4f squeezed = FarProjection.squeeze(NORMAL, DEPTH_FAR, limit);
+        for (float distance = 10; distance < 10_000; distance *= 1.1f) {
+            helper.assertTrue(depth(squeezed, distance) < depth(squeezed, distance * 1.1f), "Order at " + distance);
+            helper.assertTrue(depth(squeezed, distance) < depth(NORMAL, limit), "Too far at " + distance);
+            helper.assertTrue(depth(squeezed, distance) < depth(NORMAL, distance), "Deeper at " + distance);
+        }
+        helper.assertTrue(
+                Math.abs(depth(squeezed, limit) - depth(NORMAL, limit / 2)) < 1e-5, "Not half as far at the limit");
+        helper.succeed();
+    }
+
     private static double depth(Matrix4f projection, float distance) {
         Vector4f position = projection.transform(new Vector4f(0, 0, -distance, 1));
         return (double) position.z / position.w;

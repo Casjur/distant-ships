@@ -74,7 +74,7 @@ final class StillModels {
     }
 
     /** Adds the combined meshes to the draws of this frame, and tells the models in them. */
-    void prepare(Vec3 camera, Matrix4f modelView, Frustum frustum, double maxDistance, List<LodDraw> draws) {
+    void prepare(Vec3 camera, Matrix4f modelView, Frustum frustum, List<LodDraw> draws) {
         // One mesh per frame, for all regions together.
         for (Region region : regions.values()) {
             if (region.uploadNext()) {
@@ -82,7 +82,7 @@ final class StillModels {
             }
         }
         for (Region region : regions.values()) {
-            region.prepare(camera, modelView, frustum, maxDistance, draws);
+            region.prepare(camera, modelView, frustum, draws);
         }
     }
 
@@ -256,15 +256,14 @@ final class StillModels {
             }
         }
 
-        private void prepare(
-                Vec3 camera, Matrix4f modelView, Frustum frustum, double maxDistance, List<LodDraw> draws) {
+        private void prepare(Vec3 camera, Matrix4f modelView, Frustum frustum, List<LodDraw> draws) {
             for (CombinedMesh combined : meshes) {
-                prepare(combined, camera, modelView, frustum, maxDistance, draws);
+                prepare(combined, camera, modelView, frustum, draws);
             }
         }
 
         private void prepare(CombinedMesh combined, Vec3 camera, Matrix4f modelView, Frustum frustum,
-                double maxDistance, List<LodDraw> draws) {
+                List<LodDraw> draws) {
             LodMesh.Ranges ranges = new LodMesh.Ranges();
             int firstQuad = 0;
             for (Part part : combined.parts) {
@@ -275,22 +274,13 @@ final class StillModels {
                 firstQuad += part.quads.size();
             }
 
-            AABB bounds = combined.bounds;
-            double farthest = bounds.getCenter().distanceTo(camera)
-                    + new Vec3(bounds.getXsize(), bounds.getYsize(), bounds.getZsize()).length() / 2;
-            double shrink = DistantModel.shrinkFactor(farthest, maxDistance);
-            // The frustum reaches as far as the far plane, so check the place where the mesh is really drawn.
-            AABB drawnBounds = new AABB(
-                    camera.add(bounds.getMinPosition().subtract(camera).scale(shrink)),
-                    camera.add(bounds.getMaxPosition().subtract(camera).scale(shrink)));
-            if (ranges.isEmpty() || !frustum.isVisible(drawnBounds)) {
+            if (ranges.isEmpty() || !frustum.isVisible(combined.bounds)) {
                 return;
             }
 
-            Vector3d position = new Vector3d(origin).sub(camera.x, camera.y, camera.z).mul(shrink);
+            Vector3d position = new Vector3d(origin).sub(camera.x, camera.y, camera.z);
             Matrix4f transform = new Matrix4f(modelView)
-                    .translate((float) position.x, (float) position.y, (float) position.z)
-                    .scale((float) shrink);
+                    .translate((float) position.x, (float) position.y, (float) position.z);
             draws.add(new LodDraw(combined.mesh, LodMesh.Kind.PLAIN, transform, new Quaternionf(), ranges));
         }
 

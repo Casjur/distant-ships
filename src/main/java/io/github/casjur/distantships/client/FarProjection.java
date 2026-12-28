@@ -38,6 +38,22 @@ final class FarProjection {
     }
 
     /**
+     * Gives everything a depth as if it were closer than some distance, but still in the right order. Something nearby
+     * seems almost as far away as it is, and something at that distance half as far. On the screen, everything stays in
+     * the same place.
+     *
+     * @param projection of the camera
+     * @param depthFar   the far plane of that projection
+     * @param limit      that distance, in blocks. Not more than the far plane.
+     */
+    static Matrix4f squeeze(Matrix4f projection, float depthFar, float limit) {
+        float near = GameRenderer.PROJECTION_Z_NEAR;
+        // The depth is a - b / distance. This makes it a - b / distance - b / limit.
+        float b = 2 * depthFar * near / (depthFar - near);
+        return new Matrix4f().m32(-b / limit).mul(projection);
+    }
+
+    /**
      * How much closer and smaller to draw a model, so it is just in front of the same thing drawn by Minecraft. The
      * model gets a depth that is too large within the render distance, and this makes up for that.
      *

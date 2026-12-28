@@ -174,20 +174,26 @@ drawn depends on what else there is:
 - Normally, models are drawn where they really are. Minecraft cuts off everything beyond its far plane, so models use a
   projection that reaches further. Its depth is made to match that of Minecraft around the render distance, so models and
   other things cover each other correctly.
-- Shader packs hide everything beyond the render distance as well, using the depth. So with a shader pack, models beyond
-  60% of the render distance are drawn closer and smaller, which looks the same. Known limit: they can cover a real
-  sub-level that is closer by, but further away than that 60%.
-- Voxy moves the far plane and the fog away, so with Voxy most models are drawn where they really are, also with shaders.
+- Shader packs hide everything beyond the render distance as well, using the depth. So with a shader pack, the depth of
+  models is squeezed, as if everything were closer than 60% of the render distance, but still in the right order.
+- Voxy moves the far plane and the fog away, but still not far enough for all models. The same is done with Voxy, only with
+  a much larger distance.
+
+Squeezed depths cannot be compared with those of the world. `WorldDepth` therefore squeezes the depth of the world in the
+same way just before models are drawn. It also adds the depth of Voxy's terrain, which Voxy keeps in a texture of its own.
+Afterwards, everything except the models gets its own depth back, because shader packs need it. That takes four passes over
+the depth of the screen, and 0.5 ms per frame at 1920 x 1080 with Photon. Voxy has no API, so its texture and projection are read with reflection. If that fails, only the
+terrain of Voxy does not hide models.
 
 A model stays visible until Sable has prepared all blocks of the real sub-level for drawing, which takes from a few
 milliseconds up to seconds. It is at the position of the real one during that time.
 
 Without Voxy, Minecraft's fog hides real sub-levels near the render distance. Models have no fog, so a sub-level would
-seem to fade away when coming closer. There, the model is drawn just in front of the real one instead.
+seem to fade away when coming closer. There, the model is drawn just in front of the real one instead. Shader packs have
+such fog too, and it starts closer by.
 
-Known limit: with Voxy and a shader pack, models behind Voxy's terrain are drawn over it. Seen with Photon and a wall 310
-blocks away, at a render distance of 12 chunks. Without a shader pack this is not tested yet. Voxy has no API and its
-license does not allow copying code.
+Known limits: this needs shader packs to use the projection that the game gives them for entities. The three tested ones do.
+AeroSMP has its own version of Voxy, with the same fields, but its terrain can only be seen on their server.
 
 ## Large numbers
 
@@ -345,7 +351,8 @@ Copycats do not connect their textures the way a player may have set them.
 2. Done: the server's list of sub-levels, including unloaded ones.
 3. Done: networking, tested on a local dedicated server.
 4. Done: moving parts, both contraptions and connected sub-levels. Springs and ropes are not shown.
-5. Lighting and shaders are done. Blending with Voxy's terrain still has to be tested.
+5. Lighting and shaders are done. Voxy's terrain hides models. Still to be tested on a server that sends its
+   terrain to AeroSMP's version of Voxy.
 6. Done: large numbers of sub-levels, up to tens of thousands.
 7. Fix the [blocks that look wrong](#blocks-that-look-wrong). The most noticeable ones are done.
 8. Near the end: more settings, such as whether parts turn, how small a part or sub-level may look before it is left out,
@@ -353,6 +360,5 @@ Copycats do not connect their textures the way a player may have set them.
 
 ## Open questions
 
-- How to share depth with Voxy, so terrain hides the models behind it.
 - How to work next to SSRD, which extends the range of full sub-levels.
 - How small a part must look before it is no longer worth sending or drawing.
