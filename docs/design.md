@@ -310,6 +310,28 @@ that is made again in every frame. Extra time per frame for 1,000 of them in vie
 
 Models with textures and larger ones that move are still drawn separately.
 
+## Edge cases
+
+What happens when something unusual happens to a sub-level, a player or the server:
+
+| Situation | What happens |
+|---|---|
+| It splits, or something is taken off | Both parts get a model. The old model is replaced within a minute |
+| It is added to another one, or taken apart | Sable deletes it, so its model disappears |
+| It is teleported | Models that move more than 500 blocks at once do not fly there |
+| Its blocks change just before the server stops | The new model is made before the server stops, for at most 2 seconds. What is not finished is made when it loads again |
+| The same, but the server crashes | The saved model is marked as outdated, and replaced when it loads again |
+| It is deleted without Sable telling so | See [below](#sub-levels-that-do-not-exist-any-more) |
+| The files of the mod are damaged | What can be read is kept. The rest is read from the files of Sable |
+| The files cannot be written, for example with a full disk | They are written again with the next save |
+| A player goes to another level | The first message there makes the client forget everything, because messages about the old level can arrive late. This also covers going back at once |
+| Something goes wrong for one player | The others still get their updates, and that player starts over |
+| A player changes resource packs | The meshes are made again |
+| The mod is only on one side | Players can join, and see no models |
+| Both sides have different versions of the messages | NeoForge refuses the player, and tells which mod is the cause |
+| Blocks are changed without notifying neighbors, for example by an editor | Noticed within ten minutes, as long as it is loaded |
+| Someone puts back old files of Sable only | Sub-levels that this mod has forgotten are unknown until they load. Deleting `data/distantships/existing_read` makes the mod look for them when the server starts |
+
 ## Settings
 
 Players find theirs in the list of mods, so there is nothing new in the menu with options. They are saved in
