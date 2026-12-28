@@ -1,14 +1,14 @@
 package io.github.casjur.distantships.server.record;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import io.github.casjur.distantships.network.LodPartMotion;
 import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
 import net.minecraft.util.ExtraCodecs;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
@@ -24,6 +24,13 @@ import org.joml.Vector3f;
  */
 record SavedSubLevel(UUID id, UUID group, double groupSize, double reach, Pose3d pose, boolean isOutdated,
         @Nullable byte[] model, Vector3d modelCenter, double modelRadius, List<LodPartMotion> partMotions) {
+    private static final Codec<List<LodPartMotion>> PARTS_CODEC = RecordCodecBuilder.<LodPartMotion>create(
+            instance -> instance.group(
+                    ExtraCodecs.VECTOR3F.fieldOf("position").forGetter(motion -> new Vector3f(motion.position())),
+                    ExtraCodecs.QUATERNIONF.fieldOf("rotation").forGetter(motion -> new Quaternionf(motion.rotation())),
+                    ExtraCodecs.VECTOR3F.fieldOf("spin").forGetter(motion -> new Vector3f(motion.spin()))
+            ).apply(instance, LodPartMotion::new)).listOf();
+
     CompoundTag toTag() {
         CompoundTag tag = new CompoundTag();
         tag.putUUID("id", id);
@@ -38,18 +45,7 @@ record SavedSubLevel(UUID id, UUID group, double groupSize, double reach, Pose3d
             tag.putDouble("center_y", modelCenter.y);
             tag.putDouble("center_z", modelCenter.z);
             tag.putDouble("radius", modelRadius);
-            ListTag parts = new ListTag();
-            for (LodPartMotion motion : partMotions) {
-                CompoundTag part = new CompoundTag();
-                part.put("position", ExtraCodecs.VECTOR3F.encodeStart(
-                        NbtOps.INSTANCE, new Vector3f(motion.position())).getOrThrow());
-                part.put("rotation", ExtraCodecs.QUATERNIONF.encodeStart(
-                        NbtOps.INSTANCE, new Quaternionf(motion.rotation())).getOrThrow());
-                part.put("spin", ExtraCodecs.VECTOR3F.encodeStart(
-                        NbtOps.INSTANCE, new Vector3f(motion.spin())).getOrThrow());
-                parts.add(part);
-            }
-            tag.put("parts", parts);
+            tag.put("parts", PARTS_CODEC.encodeStart(NbtOps.INSTANCE, partMotions).getOrThrow());
         }
         return tag;
     }
@@ -63,15 +59,7 @@ record SavedSubLevel(UUID id, UUID group, double groupSize, double reach, Pose3d
                 tag.contains("model") ? tag.getByteArray("model") : null,
                 new Vector3d(tag.getDouble("center_x"), tag.getDouble("center_y"), tag.getDouble("center_z")),
                 tag.getDouble("radius"),
-                tag.getList("parts", Tag.TAG_COMPOUND).stream()
-                        .map(part -> partFromTag((CompoundTag) part))
-                        .toList());
-    }
-
-    private static LodPartMotion partFromTag(CompoundTag tag) {
-        return new LodPartMotion(
-                ExtraCodecs.VECTOR3F.parse(NbtOps.INSTANCE, tag.get("position")).getOrThrow(),
-                ExtraCodecs.QUATERNIONF.parse(NbtOps.INSTANCE, tag.get("rotation")).getOrThrow(),
-                ExtraCodecs.VECTOR3F.parse(NbtOps.INSTANCE, tag.get("spin")).getOrThrow());
+                tag.contains("parts")
+                        ? PARTS_CODEC.parse(NbtOps.INSTANCE, tag.get("parts")).getOrThrow() : List.of());
     }
 }
