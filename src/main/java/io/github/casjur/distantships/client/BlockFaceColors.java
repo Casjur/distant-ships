@@ -17,6 +17,7 @@ import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -66,11 +67,15 @@ final class BlockFaceColors {
 
     private static int compute(LodBlock block, ModelData data, Direction face, int fallback) {
         BlockState state = block.state();
-        BakedModel model = BlockShapes.get(block);
         Average average = new Average();
+        if (state.getBlock() instanceof LiquidBlock) {
+            average.add(LiquidShapes.texture(state.getFluidState()), LiquidShapes.tint(state.getFluidState()));
+            return average.isEmpty() ? fallback : average.get();
+        }
+        BakedModel model = BlockShapes.get(block);
         TextureAtlasSprite furniture = FurnitureShapes.texture(state);
         if (furniture != null) {
-            average.add(furniture);
+            average.add(furniture, FurnitureShapes.tint(state));
             return average.isEmpty() ? fallback : average.get();
         }
         for (BakedQuad quad : quads(model, state, data, face)) {
@@ -81,7 +86,7 @@ final class BlockFaceColors {
         }
         if (average.isEmpty()) {
             // Some blocks are drawn by code instead of a model, but still have a texture for their particles.
-            average.add(model.getParticleIcon(data));
+            average.add(model.getParticleIcon(data), -1);
         }
         return average.isEmpty() ? fallback : average.get();
     }
@@ -130,8 +135,8 @@ final class BlockFaceColors {
             add(sprite, startX, startY, endX, endY, tint);
         }
 
-        void add(TextureAtlasSprite sprite) {
-            add(sprite, 0, 0, sprite.contents().width(), sprite.contents().height(), -1);
+        void add(TextureAtlasSprite sprite, int tint) {
+            add(sprite, 0, 0, sprite.contents().width(), sprite.contents().height(), tint);
         }
 
         private static int pixel(float coordinate, float start, float end, int size, int min, int max) {

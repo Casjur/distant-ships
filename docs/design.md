@@ -272,7 +272,7 @@ of them crash it. These look wrong, the most noticeable ones first:
 
 | Problem | Blocks |
 |---|---|
-| Invisible at any distance | Signs, banners, heads, decorated pots, water and lava |
+| Invisible at any distance, on purpose | Signs, heads, decorated pots |
 | Invisible nearby | Shafts and cogwheels of Copycats+ |
 | Only the part that does not move is visible | Single-block propellers, water wheels, mechanical arms, doors |
 | As thick as a whole block from far away | Bars, fences, trapdoors, doors, panes, carpets, shafts |
@@ -280,14 +280,20 @@ of them crash it. These look wrong, the most noticeable ones first:
 Glass, torches, levers and other small things are left out from far away on purpose. Blocks without a colour on maps, such
 as levitite, are only left out if they are glass or fill less than 3/16 of their space.
 
+**Signs, heads and decorated pots** are left out on purpose. Shapes are only drawn up to about 260 blocks away on a screen
+of 1080 pixels high, or 180 with a field of view of 90, and a sign is only a few pixels wide there.
+
+**Liquids** cannot be seen through on models, so they do not need to be sorted or drawn separately. Shallow streams are
+only shown nearby. **Banners** have the right colour but no patterns, because the server would have to send those.
+
 **Shafts and cogwheels** have an empty model, because Create draws them itself while they turn. The client remembers the
 models from before mods replace them, and uses those. They stand still on models, also when the real ones turn.
 
 **Single-block propellers** are not going to turn either. They are hard to see from far away, and each one would be a
 separate moving part for the server and the client.
 
-**Chests, beds and shulker boxes** are drawn by code in Minecraft. `FurnitureShapes` puts the same shapes in the mesh. Their
-40 textures are added to the ones of normal blocks, so they do not need separate draw calls. That takes less than 1 MB of
+**Chests, beds, shulker boxes and banners** are drawn by code in Minecraft. `FurnitureShapes` puts the same shapes in the mesh. Their
+42 textures are added to the ones of normal blocks, so they do not need separate draw calls. That takes less than 1 MB of
 video memory. On an airship with 158 of these blocks and shafts, the mesh gets 3% larger (59,900 instead of 58,000
 rectangles), and there is no extra work on the server.
 

@@ -159,6 +159,14 @@
     {
       "type": "single",
       "resource": "minecraft:entity/shulker/shulker_black"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/banner_base"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:entity/banner/base"
     }
   ]
 }

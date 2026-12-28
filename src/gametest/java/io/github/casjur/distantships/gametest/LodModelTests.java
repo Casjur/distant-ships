@@ -35,6 +35,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -184,6 +185,24 @@ public class LodModelTests {
         for (String small : List.of("minecraft:lever", "minecraft:torch", "minecraft:repeater", "minecraft:glass")) {
             helper.assertFalse(isVisibleFarAway(small), small + " is a whole block");
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void liquidsAndBannersAreKept(GameTestHelper helper) {
+        BlockState water = Blocks.WATER.defaultBlockState();
+        BlockState thinWater = water.setValue(LiquidBlock.LEVEL, 7);
+        BlockState banner = Blocks.RED_BANNER.defaultBlockState();
+        BlockState sign = Blocks.OAK_SIGN.defaultBlockState();
+        List<BlockState> blocks = List.of(water, thinWater, banner, sign);
+        LodModel model = LodModelBuilder.build(cube(4, pos -> pos.getY() == 0 && pos.getZ() == 0
+                ? blocks.get(pos.getX()) : Blocks.AIR.defaultBlockState()));
+        helper.assertValueEqual(model.palette(),
+                List.of(new LodBlock(water), new LodBlock(thinWater), new LodBlock(banner)), "blocks");
+        LodModel far = model.withoutSmallBlocks();
+        helper.assertTrue(far.cell(0, 0, 0) != LodModel.EMPTY, "Water is missing far away");
+        helper.assertValueEqual(far.cell(1, 0, 0), LodModel.EMPTY, "cell with a thin layer of water");
+        helper.assertTrue(far.cell(2, 0, 0) != LodModel.EMPTY, "The banner is missing far away");
         helper.succeed();
     }
 

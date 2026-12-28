@@ -3,6 +3,7 @@ package io.github.casjur.distantships.model;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.neoforge.common.Tags;
@@ -26,6 +27,8 @@ public record LodModel(
 
     /** How full a cell must be for blocks without a colour on maps. A panel of 3 pixels thick is just enough. */
     private static final double MIN_LARGE_VOLUME = 3 / 16.0;
+
+    private static final double MIN_LIQUID_HEIGHT = 0.5;
 
     /** Makes a model of a single block. */
     public static LodModel of(LodBlock block) {
@@ -52,6 +55,9 @@ public record LodModel(
 
     /** Whether a block is worth showing as a whole cell. Leaves out small ones, such as levers, and clear glass. */
     static boolean isLarge(BlockState state) {
+        if (state.getBlock() instanceof LiquidBlock) {
+            return state.getFluidState().getOwnHeight() >= MIN_LIQUID_HEIGHT;
+        }
         if (state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) != MapColor.NONE) {
             return true;
         }

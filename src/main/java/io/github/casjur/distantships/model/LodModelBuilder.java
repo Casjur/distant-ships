@@ -8,6 +8,8 @@ import java.util.BitSet;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.AbstractBannerBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -87,9 +89,17 @@ public final class LodModelBuilder {
     }
 
     private boolean isVisible(BlockState state) {
-        return cellSize == 1
-                ? !state.isAir() && state.getRenderShape() != RenderShape.INVISIBLE
-                : LodModel.isLarge(state);
+        return !state.isAir() && isDrawn(state) && (cellSize == 1 || LodModel.isLarge(state));
+    }
+
+    /**
+     * Blocks without a model are left out. Most are small or really invisible, such as signs and barriers. Liquids and
+     * banners are the ones that can be seen from far away.
+     */
+    private static boolean isDrawn(BlockState state) {
+        return state.getRenderShape() != RenderShape.INVISIBLE
+                || state.getBlock() instanceof LiquidBlock
+                || state.getBlock() instanceof AbstractBannerBlock;
     }
 
     private static LodBlock mostCommon(Object2IntMap<LodBlock> counts) {

@@ -16,7 +16,9 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.neoforged.neoforge.client.model.data.ModelData;
 
 /**
@@ -64,6 +66,10 @@ final class DetailedMesher {
 
     private void addBlock(LodBlock block, int x, int y, int z) {
         BlockState state = block.state();
+        if (state.getBlock() instanceof LiquidBlock) {
+            addLiquid(state, x, y, z);
+            return;
+        }
         BakedModel shape = BlockShapes.get(block);
         long seed = state.getSeed(model.origin().offset(x, y, z));
         ModelData data = ImitatedModelData.get(block, blocks, new BlockPos(x, y, z));
@@ -81,6 +87,22 @@ final class DetailedMesher {
             }
         }
         addQuads(state, quads(shape, state, data, null, seed), x, y, z, null);
+        pose.popPose();
+    }
+
+    private void addLiquid(BlockState state, int x, int y, int z) {
+        FluidState liquid = state.getFluidState();
+        short above = model.cell(x, y + 1, z);
+        boolean isCovered = above > LodModel.EMPTY
+                && model.block(above).state().getFluidState().getType().isSame(liquid.getType());
+        float height = isCovered ? 1 : liquid.getOwnHeight();
+        pose.pushPose();
+        pose.translate(x, y, z);
+        for (Direction side : DIRECTIONS) {
+            if (isSideVisible(state, x, y, z, side)) {
+                LiquidShapes.drawSide(liquid, side, height, pose.last(), builder, lightInside(x, y, z));
+            }
+        }
         pose.popPose();
     }
 

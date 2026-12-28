@@ -15,17 +15,22 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.block.AbstractBannerBlock;
+import net.minecraft.world.level.block.BannerBlock;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.EnderChestBlock;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
+import net.minecraft.world.level.block.WallBannerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.block.state.properties.RotationSegment;
 
 /**
- * Draws chests, beds and shulker boxes. Minecraft draws those with code instead of a model, and always closed here.
+ * Draws chests, beds, shulker boxes and banners. Minecraft draws those with code instead of a model. Here, they are
+ * always closed, and banners have no patterns.
  *
  * <p>Their textures are added to the ones of normal blocks in {@code atlases/blocks.json}, so they can be part of the
  * same mesh. Each thread needs its own instance.
@@ -48,11 +53,22 @@ final class FurnitureShapes {
         } else if (state.getBlock() instanceof ShulkerBoxBlock box) {
             DyeColor color = box.getColor();
             name = "shulker/shulker" + (color == null ? "" : "_" + color.getName());
+        } else if (state.getBlock() instanceof BannerBlock || state.getBlock() instanceof WallBannerBlock) {
+            name = "banner/base";
         } else {
             return null;
         }
+        return texture(name);
+    }
+
+    private static TextureAtlasSprite texture(String name) {
         return Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
                 .apply(ResourceLocation.withDefaultNamespace("entity/" + name));
+    }
+
+    /** Returns the colour that the texture is multiplied by, as 0xAARRGGBB. */
+    static int tint(BlockState state) {
+        return state.getBlock() instanceof AbstractBannerBlock banner ? banner.getColor().getTextureDiffuseColor() : -1;
     }
 
     /** Draws a block for which {@link #texture} gives a texture. */
@@ -75,6 +91,8 @@ final class FurnitureShapes {
             pose.translate(0, -1, 0);
             part(ModelLayers.SHULKER).getChild("lid").render(pose, consumer, light, OverlayTexture.NO_OVERLAY);
             part(ModelLayers.SHULKER).getChild("base").render(pose, consumer, light, OverlayTexture.NO_OVERLAY);
+        } else if (state.getBlock() instanceof AbstractBannerBlock) {
+            drawBanner(state, pose, consumer, texture("banner_base").wrap(output), light);
         } else {
             boolean isEnder = state.is(Blocks.ENDER_CHEST);
             float turn = state.getValue(isEnder ? EnderChestBlock.FACING : ChestBlock.FACING).toYRot();
@@ -87,6 +105,29 @@ final class FurnitureShapes {
             part(layer).render(pose, consumer, light, OverlayTexture.NO_OVERLAY);
         }
         pose.popPose();
+    }
+
+    private void drawBanner(
+            BlockState state, PoseStack pose, VertexConsumer cloth, VertexConsumer wood, int light) {
+        boolean isStanding = state.getBlock() instanceof BannerBlock;
+        if (isStanding) {
+            pose.translate(0.5f, 0.5f, 0.5f);
+            pose.mulPose(Axis.YP.rotationDegrees(
+                    -RotationSegment.convertToDegrees(state.getValue(BannerBlock.ROTATION))));
+        } else {
+            pose.translate(0.5f, -1 / 6f, 0.5f);
+            pose.mulPose(Axis.YP.rotationDegrees(-state.getValue(WallBannerBlock.FACING).toYRot()));
+            pose.translate(0, -5 / 16f, -7 / 16f);
+        }
+        pose.scale(2 / 3f, -2 / 3f, -2 / 3f);
+        ModelPart banner = part(ModelLayers.BANNER);
+        if (isStanding) {
+            banner.getChild("pole").render(pose, wood, light, OverlayTexture.NO_OVERLAY);
+        }
+        banner.getChild("bar").render(pose, wood, light, OverlayTexture.NO_OVERLAY);
+        ModelPart flag = banner.getChild("flag");
+        flag.y = -32;
+        flag.render(pose, cloth, light, OverlayTexture.NO_OVERLAY, tint(state));
     }
 
     private ModelPart part(ModelLayerLocation layer) {
