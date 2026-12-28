@@ -97,10 +97,12 @@ final class SubLevelRecorder implements SubLevelObserver {
             if (event.getLevel() instanceof ServerLevel level) {
                 ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
                 if (container != null && container.inBounds(event.getPos())) {
+                    long start = System.nanoTime();
                     LevelPlot plot = container.getPlot(new ChunkPos(event.getPos()));
                     if (plot != null) {
                         RECORDERS.get(level).onBlocksChanged((ServerSubLevel) plot.getSubLevel());
                     }
+                    ServerCost.addSince(start);
                 }
             }
         }
@@ -108,6 +110,7 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     @Override
     public void onSubLevelAdded(SubLevel subLevel) {
+        long start = System.nanoTime();
         // Its moving parts appear later than its blocks, so look again after a while. If it is known, the old model is
         // still right until then.
         onBlocksChanged((ServerSubLevel) subLevel);
@@ -115,6 +118,7 @@ final class SubLevelRecorder implements SubLevelObserver {
             // Its blocks may not be there yet, so wait for the next tick.
             toCheck.add((ServerSubLevel) subLevel);
         }
+        ServerCost.addSince(start);
     }
 
     private void onBlocksChanged(ServerSubLevel subLevel) {
@@ -123,6 +127,7 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     @Override
     public void onSubLevelRemoved(SubLevel subLevel, SubLevelRemovalReason reason) {
+        long start = System.nanoTime();
         toCheck.remove((ServerSubLevel) subLevel);
         changed.remove((ServerSubLevel) subLevel);
         if (reason == SubLevelRemovalReason.REMOVED) {
@@ -137,10 +142,12 @@ final class SubLevelRecorder implements SubLevelObserver {
             }
             store().onUnloaded(subLevel.getUniqueId());
         }
+        ServerCost.addSince(start);
     }
 
     @Override
     public void tick(SubLevelContainer container) {
+        long start = System.nanoTime();
         int now = level.getServer().getTickCount();
         while (!changed.isEmpty() && changed.values().iterator().next() <= now) {
             ServerSubLevel subLevel = changed.keySet().iterator().next();
@@ -163,6 +170,7 @@ final class SubLevelRecorder implements SubLevelObserver {
                 check(next);
             }
         }
+        ServerCost.addSince(start);
     }
 
     private void check(ServerSubLevel subLevel) {
@@ -205,6 +213,7 @@ final class SubLevelRecorder implements SubLevelObserver {
         CompletableFuture
                 .supplyAsync(() -> makeModel(snapshot, partSnapshots, lastFingerprint), Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
+                    long start = System.nanoTime();
                     if (result != null) {
                         known.finishModel(request, result.fingerprint(), result.model(), result.center(),
                                 result.radius(), motions);
@@ -212,6 +221,7 @@ final class SubLevelRecorder implements SubLevelObserver {
                     if (!subLevel.isRemoved()) {
                         known.setParts(request, parts);
                     }
+                    ServerCost.addSince(start);
                 }, level.getServer())
                 .exceptionally(error -> {
                     DistantShips.LOGGER.error("Could not make a model of {}", subLevel, error);

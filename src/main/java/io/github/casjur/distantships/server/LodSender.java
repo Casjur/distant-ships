@@ -37,7 +37,9 @@ final class LodSender {
     private static void onRequest(LodRequestPayload payload, IPayloadContext context) {
         LevelView current = VIEWS.get(context.player().getUUID());
         if (current != null) {
+            long start = System.nanoTime();
             current.view.request(payload.networkIds());
+            ServerCost.addSince(start);
         }
     }
 
@@ -46,6 +48,7 @@ final class LodSender {
         if (!(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
+        long start = System.nanoTime();
         List<ServerPlayer> players = level.players();
         // Every tenth player gets a turn in the same tick, so each tick has about the same amount of work.
         for (int i = level.getServer().getTickCount() % TICKS_BETWEEN_UPDATES; i < players.size();
@@ -55,6 +58,7 @@ final class LodSender {
                 update(player, level);
             }
         }
+        ServerCost.addSince(start);
     }
 
     private static void update(ServerPlayer player, ServerLevel level) {
