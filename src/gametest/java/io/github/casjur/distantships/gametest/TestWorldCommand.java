@@ -154,7 +154,7 @@ final class TestWorldCommand {
             }
             int top = SEA_LEVEL + (int) Math.min(5, inside / 6);
             for (int y = SEA_LEVEL - (int) Math.min(10, inside); y <= top; y++) {
-                BlockState block = inside < 8 ? Blocks.SAND.defaultBlockState()
+                BlockState block = inside < 8 ? Blocks.SANDSTONE.defaultBlockState()
                         : y == top ? Blocks.GRASS_BLOCK.defaultBlockState() : Blocks.DIRT.defaultBlockState();
                 level.setBlock(pos.atY(y), block, UPDATE_CLIENTS_ONLY);
             }
