@@ -2,17 +2,18 @@ package io.github.casjur.distantships.client;
 
 import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.LodQuad;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -26,8 +27,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 
 /**
- * Combines the models that stand still into one mesh for each region, because drawing thousands of separate meshes is
- * slow. Only use it on the render thread.
+ * Combines the models that stand still into a few meshes for each region, because drawing thousands of separate meshes
+ * is slow. Only use it on the render thread.
  *
  * <p>A model can be left out of a combined mesh at any moment, for example when it starts to move. It is then drawn by
  * itself, and the combined mesh is made again in the background.
@@ -35,6 +36,10 @@ import org.joml.Vector3d;
 final class StillModels {
     private static final int REGION_BLOCKS = 512;
     private static final long MILLIS_BETWEEN_UPDATES = 1000;
+    /** About 1.4 MB. Sending much more to the graphics card at once causes a visible hitch. */
+    private static final int MAX_QUADS_PER_MESH = 10_000;
+    /** Models in the same square of this size go into the same mesh if possible, so fewer meshes are in view. */
+    private static final int SQUARE_BLOCKS = 128;
 
     private final Map<Long, Region> regions = new HashMap<>();
     private long lastUpdateMillis;
@@ -68,19 +73,17 @@ final class StillModels {
                 .update(regionModels, camera, pixelsPerBlockAtOneBlock, nowMillis));
     }
 
-    /**
-     * Adds the combined meshes to the draws of this frame.
-     *
-     * @param canCombine whether a model may be drawn as part of a combined mesh in this frame
-     * @return the models that are taken care of
-     */
-    Set<DistantModel> prepare(Vec3 camera, Matrix4f modelView, Frustum frustum, double maxDistance,
-            Predicate<DistantModel> canCombine, List<LodDraw> draws) {
-        Set<DistantModel> done = new HashSet<>();
+    /** Adds the combined meshes to the draws of this frame, and tells the models in them. */
+    void prepare(Vec3 camera, Matrix4f modelView, Frustum frustum, double maxDistance, List<LodDraw> draws) {
+        // One mesh per frame, for all regions together.
         for (Region region : regions.values()) {
-            region.prepare(camera, modelView, frustum, maxDistance, canCombine, draws, done);
+            if (region.uploadNext()) {
+                break;
+            }
         }
-        return done;
+        for (Region region : regions.values()) {
+            region.prepare(camera, modelView, frustum, maxDistance, draws);
+        }
     }
 
     void clear() {
@@ -90,9 +93,53 @@ final class StillModels {
 
     /** A model in a combined mesh, as it was when the mesh was made. */
     private record Part(
-            DistantModel model, int version, List<LodQuad> quads, Matrix4f transform, Quaternionf rotation) {
+            DistantModel model, int version, List<LodQuad> quads, Matrix4f transform, Quaternionf rotation,
+            AABB bounds) {
         boolean isUpToDate() {
             return model.version() == version;
+        }
+    }
+
+    /** The contents of a combined mesh. */
+    private record MeshPlan(List<Part> parts, LodMesh.Data data) {
+        static List<MeshPlan> of(List<Part> parts) {
+            List<Part> sorted = new ArrayList<>(parts);
+            sorted.sort(Comparator
+                    .comparingInt((Part part) -> Mth.floor(part.bounds.minX / SQUARE_BLOCKS))
+                    .thenComparingInt(part -> Mth.floor(part.bounds.minZ / SQUARE_BLOCKS)));
+            List<MeshPlan> plans = new ArrayList<>();
+            try {
+                int start = 0;
+                while (start < sorted.size()) {
+                    int end = start;
+                    int quads = 0;
+                    do {
+                        quads += sorted.get(end).quads.size();
+                        end++;
+                    } while (end < sorted.size() && quads + sorted.get(end).quads.size() <= MAX_QUADS_PER_MESH);
+                    add(sorted.subList(start, end), plans);
+                    start = end;
+                }
+            } catch (RuntimeException e) {
+                plans.forEach(plan -> plan.data.close());
+                throw e;
+            }
+            return plans;
+        }
+
+        private static void add(List<Part> parts, List<MeshPlan> plans) {
+            LodMesh.Data data = LodMesh.Data.of(builder -> parts.forEach(part ->
+                    LodMesh.addQuads(builder, part.quads, part.transform, part.rotation, false)));
+            if (data != null) {
+                plans.add(new MeshPlan(parts, data));
+            }
+        }
+    }
+
+    private record CombinedMesh(List<Part> parts, LodMesh mesh, AABB bounds) {
+        static CombinedMesh of(MeshPlan plan) {
+            AABB bounds = plan.parts.stream().map(Part::bounds).reduce(AABB::minmax).orElseThrow();
+            return new CombinedMesh(plan.parts, new LodMesh(plan.data), bounds);
         }
     }
 
@@ -102,10 +149,11 @@ final class StillModels {
         private boolean isBuilding;
 
         private List<Part> parts = List.of();
-        @Nullable
-        private LodMesh mesh;
-        private AABB bounds;
-        /** The detail of the mesh: the whole power of two below the number of pixels per block that it is made for. */
+        private List<CombinedMesh> meshes = List.of();
+        /** Still have to go to the graphics card. The old meshes stay visible until all new ones are there. */
+        private final Deque<MeshPlan> waiting = new ArrayDeque<>();
+        private final List<CombinedMesh> newMeshes = new ArrayList<>();
+        /** The detail of the meshes: the whole power of two below the pixels per block that they are made for. */
         private int detail;
 
         private Region(int x, int z) {
@@ -166,58 +214,68 @@ final class StillModels {
             Matrix4f transform = new Matrix4f()
                     .translate((float) position.x, (float) position.y, (float) position.z)
                     .mul(model.body().cellsToPivot(level, rotation));
-            return new Part(model, model.version(), level.quads(), transform, rotation);
+            return new Part(model, model.version(), level.quads(), transform, rotation, model.bounds());
         }
 
         private void build(List<Part> newParts, int newDetail) {
             isBuilding = true;
             CompletableFuture
-                    .supplyAsync(() -> Optional.ofNullable(LodMesh.Data.of(builder -> newParts.forEach(part ->
-                            LodMesh.addQuads(builder, part.quads, part.transform, part.rotation, false)))),
-                            Util.backgroundExecutor())
-                    .whenCompleteAsync((data, error) -> {
-                        isBuilding = false;
+                    .supplyAsync(() -> MeshPlan.of(newParts), Util.backgroundExecutor())
+                    .whenCompleteAsync((plans, error) -> {
                         if (error != null) {
+                            isBuilding = false;
                             DistantShips.LOGGER.error("Could not combine models", error);
+                        } else if (isClosed) {
+                            plans.forEach(plan -> plan.data.close());
                         } else {
-                            finish(newParts, newDetail, data.orElse(null));
+                            parts = newParts;
+                            detail = newDetail;
+                            waiting.addAll(plans);
+                            finishIfComplete();
                         }
                     }, Minecraft.getInstance());
         }
 
-        private void finish(List<Part> newParts, int newDetail, @Nullable LodMesh.Data data) {
-            if (isClosed) {
-                if (data != null) {
-                    data.close();
-                }
-                return;
+        /** @return whether there was something to send to the graphics card */
+        private boolean uploadNext() {
+            MeshPlan plan = waiting.poll();
+            if (plan == null) {
+                return false;
             }
-            closeMesh();
-            parts = newParts;
-            detail = newDetail;
-            mesh = data == null ? null : new LodMesh(data);
-            bounds = null;
-            for (Part part : parts) {
-                AABB partBounds = part.model.bounds();
-                bounds = bounds == null ? partBounds : bounds.minmax(partBounds);
+            newMeshes.add(CombinedMesh.of(plan));
+            finishIfComplete();
+            return true;
+        }
+
+        private void finishIfComplete() {
+            if (waiting.isEmpty()) {
+                meshes.forEach(combined -> combined.mesh.close());
+                meshes = List.copyOf(newMeshes);
+                newMeshes.clear();
+                isBuilding = false;
             }
         }
 
-        private void prepare(Vec3 camera, Matrix4f modelView, Frustum frustum, double maxDistance,
-                Predicate<DistantModel> canCombine, List<LodDraw> draws, Set<DistantModel> done) {
-            if (mesh == null) {
-                return;
+        private void prepare(
+                Vec3 camera, Matrix4f modelView, Frustum frustum, double maxDistance, List<LodDraw> draws) {
+            for (CombinedMesh combined : meshes) {
+                prepare(combined, camera, modelView, frustum, maxDistance, draws);
             }
+        }
+
+        private void prepare(CombinedMesh combined, Vec3 camera, Matrix4f modelView, Frustum frustum,
+                double maxDistance, List<LodDraw> draws) {
             LodMesh.Ranges ranges = new LodMesh.Ranges();
             int firstQuad = 0;
-            for (Part part : parts) {
-                if (part.isUpToDate() && canCombine.test(part.model)) {
+            for (Part part : combined.parts) {
+                if (part.isUpToDate() && part.model.canBeCombined()) {
                     ranges.add(firstQuad, part.quads.size());
-                    done.add(part.model);
+                    part.model.setCombined();
                 }
                 firstQuad += part.quads.size();
             }
 
+            AABB bounds = combined.bounds;
             double farthest = bounds.getCenter().distanceTo(camera)
                     + new Vec3(bounds.getXsize(), bounds.getYsize(), bounds.getZsize()).length() / 2;
             double shrink = DistantModel.shrinkFactor(farthest, maxDistance);
@@ -233,19 +291,14 @@ final class StillModels {
             Matrix4f transform = new Matrix4f(modelView)
                     .translate((float) position.x, (float) position.y, (float) position.z)
                     .scale((float) shrink);
-            draws.add(new LodDraw(mesh, LodMesh.Kind.PLAIN, transform, new Quaternionf(), ranges));
-        }
-
-        private void closeMesh() {
-            if (mesh != null) {
-                mesh.close();
-                mesh = null;
-            }
+            draws.add(new LodDraw(combined.mesh, LodMesh.Kind.PLAIN, transform, new Quaternionf(), ranges));
         }
 
         private void close() {
             isClosed = true;
-            closeMesh();
+            meshes.forEach(combined -> combined.mesh.close());
+            newMeshes.forEach(combined -> combined.mesh.close());
+            waiting.forEach(plan -> plan.data.close());
         }
     }
 }

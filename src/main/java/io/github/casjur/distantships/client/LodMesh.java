@@ -2,6 +2,7 @@ package io.github.casjur.distantships.client;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.Lighting;
+import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -17,6 +18,7 @@ import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.Direction;
@@ -188,7 +190,17 @@ final class LodMesh implements AutoCloseable {
             Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).setFilter(false, true);
         }
 
-        draws.forEach(draw -> draw.mesh().draw(draw, projection));
+        ShaderInstance shader = RenderSystem.getShader();
+        if (ShaderPacks.areUsed()) {
+            // Iris calculates more from the values of each mesh, so everything has to be set again.
+            for (LodDraw draw : draws) {
+                rotateLights(draw);
+                draw.mesh().bind(draw);
+                draw.mesh().buffer.drawWithShader(draw.transform(), projection, shader);
+            }
+        } else {
+            drawWithSharedShader(draws, projection, shader);
+        }
 
         VertexBuffer.unbind();
         kind.renderType.clearRenderState();
@@ -201,14 +213,42 @@ final class LodMesh implements AutoCloseable {
         }
     }
 
-    private void draw(LodDraw draw, Matrix4f projection) {
-        // Minecraft's shader does not rotate the sides of the model, so rotate the light the other way instead.
+    /** Only changes what is different for each mesh, because setting up a shader takes longer than drawing a mesh. */
+    private static void drawWithSharedShader(List<LodDraw> draws, Matrix4f projection, ShaderInstance shader) {
+        shader.setDefaultUniforms(
+                VertexFormat.Mode.QUADS, draws.getFirst().transform(), projection, Minecraft.getInstance().getWindow());
+        shader.apply();
+        for (LodDraw draw : draws) {
+            rotateLights(draw);
+            RenderSystem.setupShaderLights(shader);
+            upload(shader.LIGHT0_DIRECTION);
+            upload(shader.LIGHT1_DIRECTION);
+            if (shader.MODEL_VIEW_MATRIX != null) {
+                shader.MODEL_VIEW_MATRIX.set(draw.transform());
+                shader.MODEL_VIEW_MATRIX.upload();
+            }
+            draw.mesh().bind(draw);
+            draw.mesh().buffer.draw();
+        }
+        shader.clear();
+    }
+
+    private static void upload(@Nullable Uniform uniform) {
+        if (uniform != null) {
+            uniform.upload();
+        }
+    }
+
+    /** Minecraft's shader does not rotate the sides of the model, so rotate the light the other way instead. */
+    private static void rotateLights(LodDraw draw) {
         Quaternionf toModel = draw.rotation().conjugate(new Quaternionf());
         RenderSystem.setShaderLights(
                 toModel.transform(LIGHT_0, new Vector3f()), toModel.transform(LIGHT_1, new Vector3f()));
+    }
+
+    private void bind(LodDraw draw) {
         buffer.bind();
         buffer.ranges = draw.ranges();
-        buffer.drawWithShader(draw.transform(), projection, RenderSystem.getShader());
     }
 
     @Override

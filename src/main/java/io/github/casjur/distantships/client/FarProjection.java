@@ -6,8 +6,8 @@ import org.joml.Matrix4f;
 /**
  * Makes it possible to draw beyond the far plane of the camera, where Minecraft cuts everything off.
  *
- * <p>What is further away still gets a larger depth, whatever the distance. Compared to what Minecraft draws itself, the
- * depth is exactly right at the render distance. Closer by, it is a bit too large, as if it were up to a quarter
+ * <p>What is further away still gets a larger depth, whatever the distance. Compared to what Minecraft draws itself,
+ * the depth is exactly right at the render distance. Closer by, it is a bit too large, as if it were up to a quarter
  * further away.
  */
 final class FarProjection {

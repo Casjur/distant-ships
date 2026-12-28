@@ -70,6 +70,10 @@ final class DistantModels {
     private static final ModelCache CACHE =
             new ModelCache(FMLPaths.GAMEDIR.get().resolve(DistantShips.MODID).resolve("models"), MAX_CACHE_BYTES);
 
+    /** Models do not get close quickly enough to look at this in every frame. */
+    private static final long MILLIS_BETWEEN_TEXTURE_UPDATES = 100;
+    private static long lastTextureUpdateMillis;
+
     private static final StillModels STILL_MODELS = new StillModels();
     private static final LodBatch BATCH = new LodBatch();
 
@@ -258,25 +262,19 @@ final class DistantModels {
                 event.getProjectionMatrix().m11() * Minecraft.getInstance().getWindow().getHeight() / 2;
         STILL_MODELS.update(MODELS.values(), camera, pixelsPerBlockAtOneBlock, now);
 
-        Set<DistantModel> hidden = new HashSet<>();
-        followConnected(followReal(level, now, hidden), now);
-
-        Set<DistantModel> separate = new HashSet<>();
-        for (DistantModel model : MODELS.values()) {
-            if (!hidden.contains(model) && model.updateTexturedMesh(
-                    camera, pixelsPerBlockAtOneBlock, now, DistantModels::loadTexturedMesh)) {
-                separate.add(model);
+        followConnected(followReal(level, now), now);
+        if (now - lastTextureUpdateMillis >= MILLIS_BETWEEN_TEXTURE_UPDATES) {
+            lastTextureUpdateMillis = now;
+            for (DistantModel model : MODELS.values()) {
+                model.updateTexturedMesh(camera, pixelsPerBlockAtOneBlock, now, DistantModels::loadTexturedMesh);
             }
         }
 
         List<LodDraw> draws = new ArrayList<>();
-        Set<DistantModel> combined = STILL_MODELS.prepare(camera, event.getModelViewMatrix(), frustum,
-                maxDistance, model -> !hidden.contains(model) && !separate.contains(model), draws);
+        STILL_MODELS.prepare(camera, event.getModelViewMatrix(), frustum, maxDistance, draws);
         for (DistantModel model : MODELS.values()) {
-            if (!hidden.contains(model)) {
-                model.prepare(camera, event.getModelViewMatrix(), pixelsPerBlockAtOneBlock, frustum,
-                        maxDistance, now, combined.contains(model), draws, BATCH);
-            }
+            model.prepare(camera, event.getModelViewMatrix(), pixelsPerBlockAtOneBlock, frustum, maxDistance, now,
+                    draws, BATCH);
         }
         BATCH.finish(event.getModelViewMatrix(), draws);
         LodMesh.drawAll(draws, projection);
@@ -298,24 +296,20 @@ final class DistantModels {
     }
 
     /**
-     * Moves models to where Sable has the sub-level itself.
+     * Prepares all models for this frame. They move to where Sable has the sub-level itself, and hide if it is visible.
      *
-     * @param hidden is given the models that must be hidden, because the sub-level itself is visible
      * @return the models that Sable has the sub-level of
      */
-    private static Set<DistantModel> followReal(ClientLevel level, long nowMillis, Set<DistantModel> hidden) {
+    private static Set<DistantModel> followReal(ClientLevel level, long nowMillis) {
         Set<DistantModel> following = new HashSet<>();
         ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
         for (DistantModel model : MODELS.values()) {
             if (container != null && container.getSubLevel(model.subLevelId()) instanceof ClientSubLevel subLevel
                     && subLevel.isFinalized()) {
-                model.followReal(subLevel.renderPose(), nowMillis);
+                model.startFrame(subLevel, nowMillis);
                 following.add(model);
-                if (model.isReplacedBy(subLevel, nowMillis)) {
-                    hidden.add(model);
-                }
             } else {
-                model.stopFollowingReal();
+                model.startFrame();
             }
         }
         return following;

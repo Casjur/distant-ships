@@ -222,13 +222,15 @@ computer cannot load more for 35 players. Making models happens on other threads
 `testworld/README.md` describes a world with a crowded spawn, communities and moving ships, to see all of this in the
 game.
 
-On the client, drawing each model separately is slow. Models that stand still are therefore combined into one mesh for
+On the client, drawing each model separately is slow. Models that stand still are therefore combined for
 each region of 512 x 512 blocks:
 
 - A model that has never moved is combined right away. One that has moved has to stand still for a minute first.
 - When a model starts to move, is removed, gets close enough for textures or is shown by Sable, its part of the mesh is
   skipped in the same frame. The mesh is made again in the background, at most once per second for each region.
 - Models with more than 2,000 rectangles are drawn separately, because there is little to win.
+- A region has several meshes of at most 10,000 rectangles, and at most one goes to the graphics card in each frame. A
+  crowded region is 15 MB, and sending that at once caused hitches of 10 to 57 ms.
 
 | 3,000 small models in view | Separate | Combined |
 |---|---|---|

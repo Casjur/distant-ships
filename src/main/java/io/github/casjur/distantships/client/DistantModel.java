@@ -68,6 +68,11 @@ final class DistantModel implements AutoCloseable {
     /** The middle of the body in the coordinates of Sable's plot. */
     private Vector3d plotCenter = new Vector3d();
     private boolean isTexturedMeshRequested;
+    private boolean isCloseEnoughForTextures;
+
+    // These are only about the current frame.
+    private boolean isHidden;
+    private boolean isCombined;
 
     DistantModel(UUID subLevelId, UUID group, LodPose pose, long nowMillis) {
         this.subLevelId = subLevelId;
@@ -91,11 +96,35 @@ final class DistantModel implements AutoCloseable {
         return motion;
     }
 
+    /** Prepares for a frame in which Sable does not have the sub-level. */
+    void startFrame() {
+        real = null;
+        isHidden = false;
+        isCombined = false;
+    }
+
+    /** Prepares for a frame in which Sable has the sub-level itself. */
+    void startFrame(ClientSubLevel subLevel, long nowMillis) {
+        followReal(subLevel.renderPose(), nowMillis);
+        isHidden = isReplacedBy(subLevel, nowMillis);
+        isCombined = false;
+    }
+
+    /** Whether the body may be drawn as part of a larger mesh in this frame. */
+    boolean canBeCombined() {
+        return !isHidden && !isTextured();
+    }
+
+    /** Call this when the body is drawn as part of a larger mesh in this frame. */
+    void setCombined() {
+        isCombined = true;
+    }
+
     /**
      * Remembers how far the real sub-level is ahead. Positions from the server are always a bit late, so without this,
      * a moving sub-level would jump back when its model appears.
      */
-    void followReal(Pose3dc realPose, long nowMillis) {
+    private void followReal(Pose3dc realPose, long nowMillis) {
         if (body != null) {
             realPose.transformPosition(plotCenter, lead).sub(motion.center(nowMillis));
             leadMillis = nowMillis;
@@ -106,7 +135,7 @@ final class DistantModel implements AutoCloseable {
      * Whether Sable shows the sub-level itself. It needs some time to prepare the blocks after it receives them, and
      * until then the model has to stay.
      */
-    boolean isReplacedBy(ClientSubLevel subLevel, long nowMillis) {
+    private boolean isReplacedBy(ClientSubLevel subLevel, long nowMillis) {
         if (real != subLevel) {
             real = subLevel;
             realSinceMillis = nowMillis;
@@ -114,13 +143,9 @@ final class DistantModel implements AutoCloseable {
         }
         // Once it is visible it stays visible, also while Sable prepares changed blocks.
         boolean wasReady = isRealReady;
-        isRealReady |= isPrepared(subLevel) || nowMillis - realSinceMillis > MAX_MILLIS_UNTIL_REPLACED;
+        isRealReady = isRealReady || isPrepared(subLevel) || nowMillis - realSinceMillis > MAX_MILLIS_UNTIL_REPLACED;
         // One frame later, so there is never a frame without either of them.
         return wasReady;
-    }
-
-    void stopFollowingReal() {
-        real = null;
     }
 
     private static boolean isPrepared(ClientSubLevel subLevel) {
@@ -264,13 +289,12 @@ final class DistantModel implements AutoCloseable {
     /**
      * Decides what to draw in this frame.
      *
-     * @param maxDistance    models further away than this are drawn closer and smaller
-     * @param isBodyCombined whether the body is already drawn as part of a larger mesh
-     * @param batch          for small pieces
+     * @param maxDistance models further away than this are drawn closer and smaller
+     * @param batch       for small pieces
      */
     void prepare(Vec3 camera, Matrix4f modelView, double pixelsPerBlockAtOneBlock, Frustum frustum,
-            double maxDistance, long nowMillis, boolean isBodyCombined, List<LodDraw> draws, LodBatch batch) {
-        if (body == null || isBodyCombined && parts.isEmpty()) {
+            double maxDistance, long nowMillis, List<LodDraw> draws, LodBatch batch) {
+        if (body == null || isHidden || isCombined && parts.isEmpty()) {
             return;
         }
 
@@ -281,7 +305,7 @@ final class DistantModel implements AutoCloseable {
         center.mul(shrink);
         Quaternionf rotation = motion.rotation(nowMillis);
 
-        if (!isBodyCombined && isVisible(center, body, shrink, camera, frustum)) {
+        if (!isCombined && isVisible(center, body, shrink, camera, frustum)) {
             body.draw(modelView, pivotToCamera(center, shrink), rotation, pixelsPerBlock, draws, batch);
         }
         for (DistantPart part : parts) {
@@ -315,16 +339,16 @@ final class DistantModel implements AutoCloseable {
      * Makes or removes the meshes with textures, depending on the distance.
      *
      * @param requests is given this model if it needs meshes with textures
-     * @return whether the body should be drawn with textures
      */
-    boolean updateTexturedMesh(
+    void updateTexturedMesh(
             Vec3 camera, double pixelsPerBlockAtOneBlock, long nowMillis, Consumer<DistantModel> requests) {
         if (body == null) {
-            return false;
+            return;
         }
         double distance = Math.max(center(nowMillis).distance(camera.x, camera.y, camera.z), 1);
         double pixelsPerBlock = pixelsPerBlockAtOneBlock / distance;
-        if (pixelsPerBlock >= LodPiece.MIN_TEXTURED_PIXELS) {
+        isCloseEnoughForTextures = pixelsPerBlock >= LodPiece.MIN_TEXTURED_PIXELS;
+        if (isCloseEnoughForTextures) {
             if (!isTexturedMeshRequested) {
                 isTexturedMeshRequested = true;
                 requests.accept(this);
@@ -334,7 +358,10 @@ final class DistantModel implements AutoCloseable {
             parts.forEach(part -> part.piece().setTexturedMesh(null));
             isTexturedMeshRequested = false;
         }
-        return body.hasTexturedMesh() && pixelsPerBlock >= LodPiece.MIN_TEXTURED_PIXELS;
+    }
+
+    private boolean isTextured() {
+        return isCloseEnoughForTextures && body != null && body.hasTexturedMesh();
     }
 
     /**
