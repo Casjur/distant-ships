@@ -30,8 +30,8 @@ are as many as you asked for, and lets some of the loaded ones move. For example
 - The results are shown in the chat and in the log, so it also works from the console of a server.
 
 A tick may take 50 ms. With many players, the whole server can take longer than that while they join, because it has to
-load the world around all of them. Everything is removed at the end. Only use this in a test world, because a crash can
-leave the extra ships behind.
+load the world around all of them. The players and extra ships are removed at the end, but ships that moved stay where
+they are. Only use this in a test world, also because a crash can leave the extra ships behind.
 
 ## Making it again
 
