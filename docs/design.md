@@ -42,7 +42,7 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 | --- | --- |
 | `model` | Turning blocks into a model, and a model into bytes. Used by both sides. |
 | `network` | The messages between the server and the client. |
-| `server` | The settings, the status command, and measuring the time that the server spends. |
+| `server` | The settings, the commands, and measuring the time that the server spends. |
 | `server.record` | Which sub-levels exist, their models, and saving them. |
 | `server.send` | Who gets which sub-levels, and when. |
 | `client` | The distant sub-levels that a client knows, how they move, and saving their models. |
@@ -93,8 +93,12 @@ world. `SubLevelRecorder` keeps it up to date:
   new model for every block. For other blocks in the world, the event costs about 20 ns.
 - A sub-level that loads is checked after a minute as well, because its moving parts appear later than its blocks. That
   does not copy the blocks if they are the same as in the last model. A new one is also checked right away.
+- When a new one appears that touches others, or one is deleted next to others that changed, those are checked after 5
+  seconds. Otherwise, a part that broke off is shown twice, or a part that was added is missing. Sable does not tell
+  which ones belong together, so this looks at their positions.
 - All loaded sub-levels are also checked every 10 minutes, for the few changes without an event.
-- At most one sub-level is checked per tick. A model is only built again if the blocks changed, and only sent again if
+- At most one sub-level is checked per tick, and none while 20 models still have to be made, so a machine that keeps
+  making or changing sub-levels cannot fill up the memory. A model is only built again if the blocks changed, and only sent again if
   the change is visible from outside.
 - An unloading sub-level is checked right away if its blocks changed, because they are gone afterwards. A change without
   an event can be missed then, until the sub-level has been loaded for 10 minutes.
@@ -117,6 +121,17 @@ Someone can delete the files of Sable, put back a backup, or delete a sub-level 
 nothing tells the mod, so `MissingSubLevels` looks for them. A sub-level is forgotten if all chunks around it are loaded,
 but Sable does not have it and is not waiting to load it, in two rounds of at least a minute. It checks one sub-level per
 tick. Until someone comes near, it stays visible.
+
+### Reading everything again
+
+`/distantships reload` repairs the list while people are playing:
+
+- Sable saves first, so its files are complete. That happens on the server thread, just like when the world is saved.
+- Loaded sub-levels get a new model from their blocks.
+- The others are read from the files of Sable, like [the first time](#sub-levels-that-existed-before-the-mod). A model
+  that is still right is kept, because it can have moving parts that are not in the files.
+- What is not in the files is forgotten, unless something in them could not be read.
+- Everything is sent to all players again. They still have most models on their disk.
 
 ### Sub-levels that existed before the mod
 
@@ -316,9 +331,15 @@ What happens when something unusual happens to a sub-level, a player or the serv
 
 | Situation | What happens |
 |---|---|
-| It splits, or something is taken off | Both parts get a model. The old model is replaced within a minute |
-| It is added to another one, or taken apart | Sable deletes it, so its model disappears |
-| It is teleported | Models that move more than 500 blocks at once do not fly there |
+| It splits, or something is taken off | The new part gets a model at once, and the old one is replaced after 5 seconds. Beyond 1000 blocks, that takes up to 5 minutes |
+| It is added to another one | Its model disappears at once, and the other one is replaced after 5 seconds |
+| It becomes normal blocks again | Sable deletes it, so its model disappears |
+| It is connected with a rope or spring | Both keep their own model, and they get the same group when they are checked |
+| It explodes, or a machine changes it | The same as when a player changes it |
+| A machine changes many blocks all the time | One check per minute. 1000 changes per tick cost 0.2 ms, while Minecraft and Sable need 246 ms for them |
+| Nobody steers it | It makes no difference. If it is loaded, it moves, and otherwise Sable stops it too |
+| Someone shoots at a model | Nothing, because it is only a picture. If the projectile loads the chunks there, it can hit the real one |
+| It is teleported | Models that move more than 500 blocks at once do not fly there. The last position is also right if it unloads at once |
 | Its blocks change just before the server stops | The new model is made before the server stops, for at most 2 seconds. What is not finished is made when it loads again |
 | The same, but the server crashes | The saved model is marked as outdated, and replaced when it loads again |
 | It is deleted without Sable telling so | See [below](#sub-levels-that-do-not-exist-any-more) |
@@ -330,7 +351,7 @@ What happens when something unusual happens to a sub-level, a player or the serv
 | The mod is only on one side | Players can join, and see no models |
 | Both sides have different versions of the messages | NeoForge refuses the player, and tells which mod is the cause |
 | Blocks are changed without notifying neighbors, for example by an editor | Noticed within ten minutes, as long as it is loaded |
-| Someone puts back old files of Sable only | Sub-levels that this mod has forgotten are unknown until they load. Deleting `data/distantships/existing_read` makes the mod look for them when the server starts |
+| Someone puts back old files of Sable only | `/distantships reload` corrects the list |
 
 ## Settings
 

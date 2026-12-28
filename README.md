@@ -27,7 +27,11 @@ The approach is described in [docs/design.md](docs/design.md).
 - **Players:** in the game, open *Mods*, choose *Distant Ships* and click *Config*.
 - **Servers:** `config/distantships-server.toml`. The comments in the file explain each setting.
 
-`/distantships status` shows operators how much time the mod takes on the server.
+Operators can use these commands:
+
+- `/distantships status` shows how much time the mod takes on the server.
+- `/distantships reload` compares all distant models with the files of Sable, and corrects what is wrong. Use it after
+  putting back a backup, or if models are missing or wrong. The server can freeze for a moment, because it saves first.
 
 ## Development
 
