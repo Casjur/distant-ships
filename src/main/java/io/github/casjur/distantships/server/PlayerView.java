@@ -203,7 +203,7 @@ public final class PlayerView {
 
     private boolean isChangeDue(KnownSubLevel subLevel, Sent last, double distance) {
         return (!last.modelHash.equals(subLevel.modelHash()) || !last.group.equals(subLevel.group()))
-                && (distance < SLOW_MODEL_DISTANCE || updates - last.update >= UPDATES_BETWEEN_SLOW_MODELS);
+                && (last.isModelGone || distance < SLOW_MODEL_DISTANCE || updates - last.update >= UPDATES_BETWEEN_SLOW_MODELS);
     }
 
     private static double range(double groupSize, double maxDistance) {
@@ -277,6 +277,7 @@ public final class PlayerView {
                     out.accept(new LodModelPayload(subLevel.networkPose().networkId(), subLevel.model()));
                 } else {
                     // It changed in the meantime.
+                    last.isModelGone = true;
                     missing.add(subLevel);
                 }
             }
@@ -309,6 +310,8 @@ public final class PlayerView {
         private LodPose pose;
         private List<LodPartMotion> partMotions;
         private boolean isRequested;
+        /** Whether the player asked for the model when there already was a newer one, so they have none at all. */
+        private boolean isModelGone;
 
         private Sent(KnownSubLevel subLevel, int update) {
             this.subLevel = subLevel;
