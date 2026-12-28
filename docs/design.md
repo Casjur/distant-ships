@@ -1,6 +1,6 @@
 # Design
 
-This describes the plan. Update it when a decision changes.
+This describes how the mod works, and why. Update it when a decision changes.
 
 ## Terms
 
@@ -27,8 +27,8 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
   loaded ones, so an unloaded sub-level stays visible at its last known position.
 - Builds a model once, and again only after the blocks change. Blocks are read on the server
   thread; the model is built on a thread of its own with a low priority, so making chunks does not have to wait for it.
-- Sends a model only to players who do not have it yet, and spreads large amounts over time. Movement is sent less often for
-  sub-levels that are further away, and not at all for those that do not move.
+- Sends a model only to players who do not have it yet, and spreads large amounts over time. Movement is sent less often
+  for sub-levels that are further away, and not at all for those that do not move.
 
 **Client**
 
@@ -60,8 +60,8 @@ That makes models smaller, and players with a modified client cannot see what is
 
 The server only makes the most detailed version. The client makes the others itself:
 
-- **Nearby**, where a block is at least 3 pixels wide: the real shapes and textures of the blocks. This mesh is only made
-  when it is needed, because it is large. What a block entity draws itself, such as a water wheel, is missing.
+- **Nearby**, where a block is at least 3 pixels wide: the real shapes and textures of the blocks. This mesh is only
+  made when it is needed, because it is large. What a block entity draws itself, such as a water wheel, is missing.
 - **Further away**: single-coloured cells, with the average colour of the block's texture on that side. Each level has
   cells twice as wide, and the simplest one whose cells are at least a pixel wide on the screen is drawn.
 
@@ -73,7 +73,7 @@ Measured on an airship of 95 x 64 x 45 blocks:
 |---|---|
 | Copying the blocks, on the server thread | 0.3 ms |
 | Checking whether they changed, on another thread | 3 ms |
-| Building the model, on another thread | 15 to 20 ms |
+| Building the model, on another thread (measured on a made-up ship of the same size) | 14 ms |
 | Model after compression | 12 KB |
 | Making all levels with single colours, on another thread of the client | 34 ms |
 | Rectangles to draw for those, from the most to the least detailed level | 13,900, 3,500, 900, 200 and 50 |
@@ -85,7 +85,7 @@ Measured on an airship of 95 x 64 x 45 blocks:
 ## The server's list
 
 `SubLevelStore` holds the last known position, group and compressed model of every sub-level, and is saved with the
-world. `SubLevelRecorder` keeps it up to date:
+world. `SubLevelRecorder` keeps it up to date, and `CheckQueue` decides when each sub-level is checked:
 
 - Sable tells when a sub-level is loaded, unloaded or deleted. Only a deleted one is forgotten.
 - Sable does not tell when blocks change, but NeoForge has an event for blocks that notify their neighbors, which
@@ -97,8 +97,9 @@ world. `SubLevelRecorder` keeps it up to date:
   broke off is shown twice for a while. The same happens when one is deleted next to others that changed, because it can
   be a part of them now. Sable does not tell which ones belong together, so this looks at their positions. While
   something is falling apart, this is done at most once per 5 seconds.
-- Sub-levels smaller than `min_size` are ignored, such as debris. Their own longest side counts, however they are turned,
-  or the size of everything they are connected to. That is also checked when they unload, because debris can lose blocks.
+- Sub-levels smaller than `min_size` are ignored, such as debris. Their own longest side counts, however they are
+  turned, or the size of everything they are connected to. That is also checked when they unload, because debris can
+  lose blocks.
 - All loaded sub-levels are also checked every 10 minutes, for the few changes without an event.
 - At most one sub-level is checked per tick, and none while 20 models still have to be made, so a machine that keeps
   making or changing sub-levels cannot fill up the memory. A model is only built again if the blocks changed, and only
@@ -121,9 +122,9 @@ The list is saved in `data/distantships` in the world folder, together with the 
 ### Sub-levels that do not exist any more
 
 Someone can delete the files of Sable, put back a backup, or delete a sub-level while this mod is not installed. Then
-nothing tells the mod, so `MissingSubLevels` looks for them. A sub-level is forgotten if all chunks around it are loaded,
-but Sable does not have it and is not waiting to load it, in two rounds of at least a minute. It checks one sub-level per
-tick. Until someone comes near, it stays visible.
+nothing tells the mod, so `MissingSubLevels` looks for them. A sub-level is forgotten if all chunks around it are
+loaded, but Sable does not have it and is not waiting to load it, in two rounds of at least a minute. It checks one
+sub-level per tick. Until someone comes near, it stays visible.
 
 ### Reading everything again
 
@@ -139,17 +140,18 @@ tick. Until someone comes near, it stays visible.
 ### Sub-levels that existed before the mod
 
 The first time that a level starts with the mod, `ExistingSubLevels` finds all of its sub-levels in the files of Sable
-(`sublevels` in the world folder). The setting `read_existing_sub_levels` turns this off, and then they are unknown until
-they load once.
+(`sublevels` in the world folder). The setting `read_existing_sub_levels` turns this off, and then they are unknown
+until they load once.
 
-- The files are read into memory while the server starts. Sable cannot write to them yet, and nobody is playing. They are
-  never changed.
+- The files are read into memory while the server starts. Sable cannot write to them yet, and nobody is playing. They
+  are never changed.
 - The models are made later, on the thread for models. One chunk with sub-levels at a time, so new models of loaded
   sub-levels do not have to wait for all of them.
 - Only sub-levels that Sable's files list for a chunk count. The others are leftovers that would never load.
 - A sub-level that loads before its turn is skipped, because its file can be outdated.
 - Sable also saves sub-levels together that only touch. Those are in the same group until they load.
-- Propellers and other moving parts are not in the blocks that Sable saves, so they are missing until the sub-level loads.
+- Propellers and other moving parts are not in the blocks that Sable saves, so they are missing until the sub-level
+  loads.
 - When it is finished, the empty file `existing_read` is written to `data/distantships`. If the server stops earlier,
   it starts again the next time. Deleting `data/distantships` while the server is stopped makes it start over.
 
@@ -166,21 +168,22 @@ forget. The channel is optional, so players without the mod can still join. That
 was joining a server without the mod.
 
 Models are sent separately, because most players already have them. The server only sends the hash of a model, which is
-half of its SHA-256. The client looks for it on its disk, and asks the server for the models that are not there. The server
-only sends a model that it told that player about, and only once each time, so nobody can make it send more than that.
+half of its SHA-256. The client looks for it on its disk, and asks the server for the models that are not there. The
+server only sends a model that it told that player about, and only once each time, so nobody can make it send more than
+that.
 
-- Twice per second (a setting) there is a round, in which all players of a level get an update. The server thread only collects what
-  changed and where the players are. Another thread has its own copy of the list, finds out what each player needs and
-  sends it. A round only starts when the last one is finished, so if the server is too busy, there are fewer updates and
-  no work piles up.
+- Twice per second (a setting) there is a round, in which all players of a level get an update. The server thread only
+  collects what changed and where the players are. Another thread has its own copy of the list, finds out what each
+  player needs and sends it. A round only starts when the last one is finished, so if the server is too busy, there are
+  fewer updates and no work piles up.
 - Most sub-levels are not loaded, so they cannot move or change. For those that can, there is a list for each player
   with the ones that the player has a model of. An update only looks at that list, which is made again every 5 seconds,
   and at new models.
   Sub-levels stay in it for 6 minutes after they are unloaded, so everyone gets their last model and position.
 - When the player has moved 100 blocks, other sub-levels may have come into view. Only then, a full scan looks for them.
-- A full scan uses a grid with cells of 512 x 512 blocks. Each cell only has sub-levels of about the same size, so it can
-  be skipped if they are all too small to see from there. A grid by position alone would not help much, because players
-  can see about as far as the map is large.
+- A full scan uses a grid with cells of 512 x 512 blocks. Each cell only has sub-levels of about the same size, so it
+  can be skipped if they are all too small to see from there. A grid by position alone would not help much, because
+  players can see about as far as the map is large.
 - New sub-levels and models are sent nearest first, up to a number of kilobytes per second together. Hashes get at most
   half of that, so models nearby do not have to wait for everything far away. Changed models are sent again, but beyond
   1000 blocks at most every 5 minutes.
@@ -195,8 +198,8 @@ Models on the client are in `distantships/models` in the folder of the game, in 
 
 - A changed model has another hash, so an old one can never be used by mistake. Sub-levels that look the same share a
   file, also on different servers.
-- When the folder is larger than 100 MB (a setting) while joining a server, the models that were not used for the longest time are
-  removed.
+- When the folder is larger than 100 MB (a setting) while joining a server, the models that were not used for the
+  longest time are removed.
 - The host of a world does not use it, because then nothing goes over the internet.
 - Another thread uses the files. Reading 10,000 small models takes 3.6 seconds, and writing them 15 seconds.
 
@@ -213,9 +216,9 @@ loaded on the server.
 
 Considered, but not worth it for now:
 
-- **A quadtree** instead of the grid. With a crowded spawn and 12 communities, finding what is near takes about a quarter
-  of a full scan. The grid only spends a tenth of that on going through its cells, and most sub-levels it finds are
-  really in range. So even a perfect search would make a full scan only about 10% faster.
+- **A quadtree** instead of the grid. With a crowded spawn and 12 communities, finding what is near takes about a
+  quarter of a full scan. The grid only spends a tenth of that on going through its cells, and most sub-levels it finds
+  are really in range. So even a perfect search would make a full scan only about 10% faster.
 - **Sending only the changed blocks.** It saves a few kilobytes per minute, but the client would have to keep all
   blocks in memory, still has to make the whole mesh, and could end up with a wrong model after a missed change.
 
@@ -225,31 +228,31 @@ Known limits: a deleted sub-level can be visible as a model for up to half a sec
 
 ## Drawing
 
-Models are drawn the way Minecraft draws entities. Iris replaces that part of Minecraft, so shader packs light the models
-and add their own haze. The mod only asks Iris whether a shader pack is used. Tested with Photon, Complementary Unbound
-and Mellow, by day and by night, with and without Voxy.
+Models are drawn the way Minecraft draws entities. Iris replaces that part of Minecraft, so shader packs light the
+models and add their own haze. The mod only asks Iris whether a shader pack is used. Tested with Photon, Complementary
+Unbound and Mellow, by day and by night, with and without Voxy.
 
 Minecraft's own fog is turned off for models, because it hides everything beyond the render distance. Where models are
 drawn depends on what else there is:
 
 - Normally, models are drawn where they really are. Minecraft cuts off everything beyond its far plane, so models use a
-  projection that reaches further. Its depth is made to match that of Minecraft around the render distance, so models and
-  other things cover each other correctly.
+  projection that reaches further. Its depth is made to match that of Minecraft around the render distance, so models
+  and other things cover each other correctly.
 - Shader packs hide everything beyond the render distance as well, using the depth. So with a shader pack, the depth of
   models is squeezed, as if everything were closer than 60% of the render distance, but still in the right order.
-- Voxy moves the far plane and the fog away, but still not far enough for all models. The same is done with Voxy, only with
-  a much larger distance.
-- Distant Horizons draws its own terrain over everything near the render distance and beyond, using the depth. So the same
-  is done as with a shader pack. Without that, most models disappear.
+- Voxy moves the far plane and the fog away, but still not far enough for all models. The same is done with Voxy, only
+  with a much larger distance.
+- Distant Horizons draws its own terrain over everything near the render distance and beyond, using the depth. So the
+  same is done as with a shader pack. Without that, most models disappear.
 
-Squeezed depths cannot be compared with those of the world. `WorldDepth` therefore squeezes the depth of the world in the
-same way just before models are drawn. It also adds the depth of the terrain of Voxy or Distant Horizons, which they keep in
-a texture of their own. Afterwards, everything except the models gets its own depth back, because shader packs need it. That
-takes four passes over the depth of the screen, and 0.5 ms per frame at 1920 x 1080 with Photon.
+Squeezed depths cannot be compared with those of the world. `WorldDepth` therefore squeezes the depth of the world in
+the same way just before models are drawn. It also adds the depth of the terrain of Voxy or Distant Horizons, which they
+keep in a texture of their own. Afterwards, everything except the models gets its own depth back, because shader packs
+need it. That takes four passes over the depth of the screen, and 0.5 ms per frame at 1920 x 1080 with Photon.
 
 Distant Horizons has an API for its depth. With a shader pack, Iris draws that terrain with another projection, which is
-asked from Iris: with the one from the API, a wall at 310 blocks seemed to be at 109. Voxy does not, so its texture and projection are read with reflection. If either
-fails, only their terrain does not hide models.
+asked from Iris: with the one from the API, a wall at 310 blocks seemed to be at 109. Voxy does not, so its texture and
+projection are read with reflection. If either fails, only their terrain does not hide models.
 
 A model stays visible until Sable has prepared all blocks of the real sub-level for drawing, which takes from a few
 milliseconds up to seconds. It is at the position of the real one during that time.
@@ -258,12 +261,13 @@ Without Voxy, Minecraft's fog hides real sub-levels near the render distance. Mo
 seem to fade away when coming closer. There, the model is drawn just in front of the real one instead. Shader packs have
 such fog too, and it starts closer by.
 
-SSRD extends the range of full sub-levels, but only shows those that the server has loaded. Tested with version 1.8.3 and
-Voxy: models fill in the others, and hide where SSRD shows the real one.
+SSRD extends the range of full sub-levels, but only shows those that the server has loaded. Tested with version 1.8.3
+and Voxy: models fill in the others, and hide where SSRD shows the real one.
 
 Known limits: with Distant Horizons 3.5.0 and Iris together, the terrain of Minecraft itself sometimes disappeared after
-teleporting. That also happened while this mod drew nothing. Drawing needs shader packs to use the projection that the game gives them for entities. The three tested ones do.
-AeroSMP has its own version of Voxy, with the same fields, but its terrain can only be seen on their server.
+teleporting. That also happened while this mod drew nothing. Drawing needs shader packs to use the projection that the
+game gives them for entities. The three tested ones do. AeroSMP has its own version of Voxy, with the same fields, but
+its terrain can only be seen on their server.
 
 ## Large numbers
 
@@ -317,8 +321,8 @@ each region of 512 x 512 blocks:
 | No shaders | 53 frames per second | 593 |
 | Complementary Unbound | 17 frames per second | 306 |
 
-Everything that moves and has at most 64 rectangles, such as small propellers and segments of dragons, goes into one mesh
-that is made again in every frame. Extra time per frame for 1,000 of them in view:
+Everything that moves and has at most 64 rectangles, such as small propellers and segments of dragons, goes into one
+mesh that is made again in every frame. Extra time per frame for 1,000 of them in view:
 
 | | Separate | Together |
 |---|---|---|
@@ -360,15 +364,15 @@ What happens when something unusual happens to a sub-level, a player or the serv
 ## Settings
 
 Players find theirs in the list of mods, so there is nothing new in the menu with options. They are saved in
-`config/distantships-client.toml`. Server owners use `config/distantships-server.toml`. The comments in those files explain
-each setting.
+`config/distantships-client.toml`. Server owners use `config/distantships-server.toml`. The comments in those files
+explain each setting.
 
-- Most changes work right away. `ticks_between_updates` and `read_existing_sub_levels` need a restart, and `min_size` and
-  `moving_parts` only affect a sub-level when it is checked or loaded again.
-- Positions are sent at most twice per second, because clients do not get smoother with more. With fewer updates, far away
-  sub-levels do not get even fewer, because clients see more than two seconds without updates as standing still.
-- Clients only hide what they do not want to see. The server does not know their settings, so that saves no traffic. Only
-  if everything is hidden, clients do not ask for models.
+- Most changes work right away. `ticks_between_updates` and `read_existing_sub_levels` need a restart, and `min_size`
+  and `moving_parts` only affect a sub-level when it is checked or loaded again.
+- Positions are sent at most twice per second, because clients do not get smoother with more. With fewer updates, far
+  away sub-levels do not get even fewer, because clients see more than two seconds without updates as standing still.
+- Clients only hide what they do not want to see. The server does not know their settings, so that saves no traffic.
+  Only if everything is hidden, clients do not ask for models.
 - Values that only make sense together, such as those for large meshes, are not settings.
 
 ## Moving parts
@@ -378,8 +382,8 @@ Builds can have hundreds of moving parts, such as a dragon with many segments. T
 **Connected sub-levels**, for example joined by swivel bearings, ropes or springs. Each one has its own model and
 position. Sable can list everything a sub-level is connected to, and those get the same group. Clients know the group:
 
-- Sable decides for each sub-level whether a player is close enough. At the edge of its range, one half of a dragon can be
-  real while the other half is a model. Models are always a bit late, so the client measures how far the real half is
+- Sable decides for each sub-level whether a player is close enough. At the edge of its range, one half of a dragon can
+  be real while the other half is a model. Models are always a bit late, so the client measures how far the real half is
   ahead, and moves the models of the other half by the same distance.
 - When Sable stops showing a sub-level, its model starts at that same distance, and goes back to the position from the
   server within a second. This is also done for sub-levels that are not connected.
@@ -391,20 +395,20 @@ Measured with a dragon of 7 sub-levels that flies at 10 blocks per second:
 | Gap between a real and a model segment | 4.2 blocks | 0.1 blocks |
 | Jump when Sable stops showing a segment | 3.6 blocks | 0.3 blocks |
 
-Sending a whole group in one message, with positions relative to a main part, was planned but is not needed. Positions of
-one player's update already arrive in the same message, and small segments are cheap to send and draw.
+Sending a whole group in one message, with positions relative to a main part, was planned but is not needed. Positions
+of one player's update already arrive in the same message, and small segments are cheap to send and draw.
 
 Known limits: springs and ropes between sub-levels are not shown. Sable also hides springs from a short distance. The
 rotation of a model is still late when it replaces a real sub-level that turns. While a group is around 1000 or 2000
 blocks away, its nearest half can get more position updates than the rest.
 
-**Contraptions**, such as propellers. Sable gives access to their blocks and their position within the sub-level, without
-needing Create. Each becomes a part with its own mesh, stored together with the model of the sub-level:
+**Contraptions**, such as propellers. Sable gives access to their blocks and their position within the sub-level,
+without needing Create. Each becomes a part with its own mesh, stored together with the model of the sub-level:
 
 - The server compares the rotation in the last two ticks to know the speed, twice per second. It only sends a message
   when the speed or position changes. Clients keep parts turning by themselves.
-- Those changes are sent up to 200 blocks away for each block of the part's size, where it is about 4 pixels wide. That is
-  about 900 blocks for a propeller of 3 x 3, and as far as the ship itself is visible for something enormous.
+- Those changes are sent up to 200 blocks away for each block of the part's size, where it is about 4 pixels wide. That
+  is about 900 blocks for a propeller of 3 x 3, and as far as the ship itself is visible for something enormous.
 - An unloaded sub-level keeps the last speed, so its propellers do not freeze.
 - Parts that look smaller than 4 pixels are not drawn. The largest 32 parts of up to 50,000 blocks are included, because
   their blocks are read on the server thread.
@@ -418,8 +422,8 @@ shows up after a minute, like other changes to blocks.
 
 ## Blocks that look wrong
 
-All 2,246 blocks of the mods in the pack that add blocks were tried with the code that draws models, in every state. None
-of them crash it. These look wrong, the most noticeable ones first:
+All 2,246 blocks of the mods in the pack that add blocks were tried with the code that draws models, in every state.
+None of them crash it. These look wrong, the most noticeable ones first:
 
 | Problem | Blocks |
 |---|---|
@@ -428,11 +432,11 @@ of them crash it. These look wrong, the most noticeable ones first:
 | Only the part that does not move is visible | Single-block propellers, water wheels, mechanical arms, doors |
 | As thick as a whole block from far away | Bars, fences, trapdoors, doors, panes, carpets, shafts |
 
-Glass, torches, levers and other small things are left out from far away on purpose. Blocks without a colour on maps, such
-as levitite, are only left out if they are glass or fill less than 3/16 of their space.
+Glass, torches, levers and other small things are left out from far away on purpose. Blocks without a colour on maps,
+such as levitite, are only left out if they are glass or fill less than 3/16 of their space.
 
-**Signs, heads and decorated pots** are left out on purpose. Shapes are only drawn up to about 260 blocks away on a screen
-of 1080 pixels high, or 180 with a field of view of 90, and a sign is only a few pixels wide there.
+**Signs, heads and decorated pots** are left out on purpose. Shapes are only drawn up to about 260 blocks away on a
+screen of 1080 pixels high, or 180 with a field of view of 90, and a sign is only a few pixels wide there.
 
 **Liquids** cannot be seen through on models, so they do not need to be sorted or drawn separately. Shallow streams are
 only shown nearby. **Banners** have the right colour but no patterns, because the server would have to send those.
@@ -457,18 +461,12 @@ airship with 409 copycats takes 0.8 ms on the server thread, and 2.5 ms the firs
 Known limits: a new material can take 10 minutes to show up, because it does not always count as a change of blocks.
 Copycats do not connect their textures the way a player may have set them.
 
-## Milestones
+## Not tested yet
 
-1. Done: draw a simplified model of a real sub-level in singleplayer, following its position and rotation.
-2. Done: the server's list of sub-levels, including unloaded ones.
-3. Done: networking, tested on a local dedicated server.
-4. Done: moving parts, both contraptions and connected sub-levels. Springs and ropes are not shown.
-5. Lighting and shaders are done. Voxy's terrain hides models. Still to be tested on a server that sends its
-   terrain to AeroSMP's version of Voxy.
-6. Done: large numbers of sub-levels, up to tens of thousands.
-7. Fix the [blocks that look wrong](#blocks-that-look-wrong). The most noticeable ones are done.
-8. Done: [settings](#settings) for players and server owners.
+- A real server with many players.
+- A server that sends its terrain to AeroSMP's version of Voxy. Normal versions of Voxy are tested.
 
-## Open questions
+## Not possible yet
 
-- How small a part must look before it is no longer worth sending or drawing.
+- Springs and ropes between sub-levels are not shown.
+- Some [blocks look wrong](#blocks-that-look-wrong).
