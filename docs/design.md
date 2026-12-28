@@ -182,6 +182,9 @@ drawn depends on what else there is:
 A model stays visible until Sable has prepared all blocks of the real sub-level for drawing, which takes from a few
 milliseconds up to seconds. It is at the position of the real one during that time.
 
+Without Voxy, Minecraft's fog hides real sub-levels near the render distance. Models have no fog, so a sub-level would
+seem to fade away when coming closer. There, the model is drawn just in front of the real one instead.
+
 Not tested yet: whether Voxy's terrain hides models behind it. AeroSMP's version of Voxy gets its terrain from the
 server, so this cannot be seen in singleplayer. Voxy has no API and its license does not allow copying code.
 

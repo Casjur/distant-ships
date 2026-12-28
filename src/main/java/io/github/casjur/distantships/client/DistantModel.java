@@ -14,13 +14,16 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.SectionPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 /** A sub-level that the server told this client about. Only use it on the render thread. */
 final class DistantModel implements AutoCloseable {
@@ -33,6 +36,9 @@ final class DistantModel implements AutoCloseable {
 
     /** Sable may not finish what cannot be seen, so do not wait for it longer than this. */
     private static final long MAX_MILLIS_UNTIL_REPLACED = 10_000;
+
+    /** Within this part of the render distance, the real sub-level is always better than its model. */
+    private static final double MIN_FOG_DISTANCE = 0.7;
 
     private final UUID subLevelId;
     private final LodMotion motion;
@@ -73,6 +79,8 @@ final class DistantModel implements AutoCloseable {
     // These are only about the current frame.
     private boolean isHidden;
     private boolean isCombined;
+    /** Whether to draw the model just in front of the real sub-level, because fog hides that. */
+    private boolean isCoveringReal;
 
     DistantModel(UUID subLevelId, UUID group, LodPose pose, long nowMillis) {
         this.subLevelId = subLevelId;
@@ -101,18 +109,30 @@ final class DistantModel implements AutoCloseable {
         real = null;
         isHidden = false;
         isCombined = false;
+        isCoveringReal = false;
     }
 
-    /** Prepares for a frame in which Sable has the sub-level itself. */
-    void startFrame(ClientSubLevel subLevel, long nowMillis) {
+    /**
+     * Prepares for a frame in which Sable has the sub-level itself. That replaces the model, unless it is so far away
+     * that fog hides it. The model has no fog, so it would seem to disappear when coming closer.
+     *
+     * @param renderDistance where the fog hides everything, or infinite if there is no fog
+     */
+    void startFrame(ClientSubLevel subLevel, Vec3 camera, double renderDistance, long nowMillis) {
         followReal(subLevel.renderPose(), nowMillis);
-        isHidden = isReplacedBy(subLevel, nowMillis);
+        boolean isReplaced = isReplacedBy(subLevel, nowMillis);
+        double radius = body == null ? 0 : body.radius();
+        double distance = center(nowMillis).distance(camera.x, camera.y, camera.z);
+        // The same as in Minecraft's FogRenderer.
+        double fogStart = renderDistance - Mth.clamp(renderDistance / 10, 4, 64);
+        isCoveringReal = distance + radius > fogStart && distance - radius > MIN_FOG_DISTANCE * renderDistance;
+        isHidden = isReplaced && !isCoveringReal;
         isCombined = false;
     }
 
     /** Whether the body may be drawn as part of a larger mesh in this frame. */
     boolean canBeCombined() {
-        return !isHidden && !isTextured();
+        return !isHidden && !isCoveringReal && !isTextured();
     }
 
     /** Call this when the body is drawn as part of a larger mesh in this frame. */
@@ -302,6 +322,10 @@ final class DistantModel implements AutoCloseable {
         double distance = Math.max(center.length(), 1);
         double pixelsPerBlock = pixelsPerBlockAtOneBlock / distance;
         double shrink = shrinkFactor(distance, maxDistance);
+        if (isCoveringReal) {
+            double depth = -modelView.transformPosition(center.get(new Vector3f())).z - body.radius();
+            shrink *= FarProjection.shrinkToCover(depth, Minecraft.getInstance().gameRenderer.getRenderDistance());
+        }
         center.mul(shrink);
         Quaternionf rotation = motion.rotation(nowMillis);
 

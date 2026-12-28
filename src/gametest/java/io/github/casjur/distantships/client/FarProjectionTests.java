@@ -40,6 +40,19 @@ public class FarProjectionTests {
         helper.succeed();
     }
 
+    /** Drawn over a real sub-level that is hidden in fog, but behind what is closer than that. */
+    @GameTest(template = "empty")
+    public static void modelCoversTheRealSubLevel(GameTestHelper helper) {
+        for (float distance = 0.2f * RENDER_DISTANCE; distance <= 1.2f * RENDER_DISTANCE; distance += 5) {
+            float drawnAt = distance * (float) FarProjection.shrinkToCover(distance, RENDER_DISTANCE);
+            helper.assertTrue(depth(FAR, drawnAt) < depth(NORMAL, distance), "Behind the real one at " + distance);
+            // Further away, fog hides everything that could be in front of it.
+            helper.assertTrue(distance > RENDER_DISTANCE
+                    || depth(FAR, drawnAt) > depth(NORMAL, distance * 0.95f), "Too close at " + distance);
+        }
+        helper.succeed();
+    }
+
     /** Only the depth changes, not the place on the screen. */
     @GameTest(template = "empty")
     public static void placeOnTheScreenStaysTheSame(GameTestHelper helper) {

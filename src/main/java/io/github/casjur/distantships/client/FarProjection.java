@@ -1,6 +1,7 @@
 package io.github.casjur.distantships.client;
 
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 
 /**
@@ -34,5 +35,16 @@ final class FarProjection {
                 .m22(newB / b)
                 .m32(newA - a * newB / b)
                 .mul(projection);
+    }
+
+    /**
+     * How much closer and smaller to draw a model, so it is just in front of the same thing drawn by Minecraft. The
+     * model gets a depth that is too large within the render distance, and this makes up for that.
+     *
+     * @param depth how far the nearest point of the model is in the direction that the camera looks in. Towards the
+     *              sides of the screen, that is less than the distance.
+     */
+    static double shrinkToCover(double depth, double renderDistance) {
+        return 0.97 * 3 / (4 - Mth.clamp(depth / renderDistance, 0, 1));
     }
 }

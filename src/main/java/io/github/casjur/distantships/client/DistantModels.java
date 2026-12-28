@@ -262,7 +262,7 @@ final class DistantModels {
                 event.getProjectionMatrix().m11() * Minecraft.getInstance().getWindow().getHeight() / 2;
         STILL_MODELS.update(MODELS.values(), camera, pixelsPerBlockAtOneBlock, now);
 
-        followConnected(followReal(level, now), now);
+        followConnected(followReal(level, camera, now), now);
         if (now - lastTextureUpdateMillis >= MILLIS_BETWEEN_TEXTURE_UPDATES) {
             lastTextureUpdateMillis = now;
             for (DistantModel model : MODELS.values()) {
@@ -300,13 +300,15 @@ final class DistantModels {
      *
      * @return the models that Sable has the sub-level of
      */
-    private static Set<DistantModel> followReal(ClientLevel level, long nowMillis) {
+    private static Set<DistantModel> followReal(ClientLevel level, Vec3 camera, long nowMillis) {
         Set<DistantModel> following = new HashSet<>();
         ClientSubLevelContainer container = SubLevelContainer.getContainer(level);
+        double renderDistance =
+                HAS_VOXY ? Double.POSITIVE_INFINITY : Minecraft.getInstance().gameRenderer.getRenderDistance();
         for (DistantModel model : MODELS.values()) {
             if (container != null && container.getSubLevel(model.subLevelId()) instanceof ClientSubLevel subLevel
                     && subLevel.isFinalized()) {
-                model.startFrame(subLevel, nowMillis);
+                model.startFrame(subLevel, camera, renderDistance, nowMillis);
                 following.add(model);
             } else {
                 model.startFrame();
