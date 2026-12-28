@@ -73,7 +73,7 @@ Measured on an airship of 95 x 64 x 45 blocks:
 |---|---|
 | Copying the blocks, on the server thread | 0.3 ms |
 | Checking whether they changed, on another thread | 3 ms |
-| Building the model, on another thread | 20 to 30 ms |
+| Building the model, on another thread | 15 to 20 ms |
 | Model after compression | 12 KB |
 | Making all levels with single colours, on another thread of the client | 34 ms |
 | Rectangles to draw for those, from the most to the least detailed level | 13,900, 3,500, 900, 200 and 50 |

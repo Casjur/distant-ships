@@ -1,13 +1,14 @@
 package io.github.casjur.distantships.model;
 
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
+import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.AbstractBannerBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
@@ -17,8 +18,6 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class LodModelBuilder {
     /** Anything with a larger bounding box than this many blocks gets larger cells. */
     private static final long MAX_CELLS = 2_000_000;
-
-    private static final Direction[] DIRECTIONS = Direction.values();
 
     private final BlockSnapshot blocks;
     private final int cellSize;
@@ -60,32 +59,46 @@ public final class LodModelBuilder {
     }
 
     private void fillCells() {
-        Object2IntMap<LodBlock> counts = new Object2IntOpenHashMap<>();
+        Object2IntMap<LodBlock> counts = new Object2IntLinkedOpenHashMap<>();
         for (int y = 0; y < sizeY; y++) {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {
-                    counts.clear();
-                    countBlocks(x, y, z, counts);
-                    if (!counts.isEmpty()) {
-                        cells[LodModel.index(x, y, z, sizeX, sizeZ)] = paletteEntry(mostCommon(counts));
+                    LodBlock block = cellSize == 1 ? visibleBlock(x, y, z) : mostCommonBlock(x, y, z, counts);
+                    if (block != null) {
+                        cells[LodModel.index(x, y, z, sizeX, sizeZ)] = paletteEntry(block);
                     }
                 }
             }
         }
     }
 
-    private void countBlocks(int cellX, int cellY, int cellZ, Object2IntMap<LodBlock> counts) {
-        BlockPos start = blocks.min().offset(cellX * cellSize, cellY * cellSize, cellZ * cellSize);
+    /**
+     * Returns null if there is nothing to see. The position is measured from the lowest corner, and can be outside the
+     * blocks.
+     */
+    @Nullable
+    private LodBlock visibleBlock(int x, int y, int z) {
+        BlockPos min = blocks.min();
+        BlockState state = blocks.getBlockState(min.getX() + x, min.getY() + y, min.getZ() + z);
+        return isVisible(state)
+                ? new LodBlock(state, blocks.getData(min.getX() + x, min.getY() + y, min.getZ() + z)) : null;
+    }
+
+    /** @param counts only to use its memory again */
+    @Nullable
+    private LodBlock mostCommonBlock(int cellX, int cellY, int cellZ, Object2IntMap<LodBlock> counts) {
+        counts.clear();
         for (int y = 0; y < cellSize; y++) {
             for (int z = 0; z < cellSize; z++) {
                 for (int x = 0; x < cellSize; x++) {
-                    LodBlock block = blocks.getBlock(start.getX() + x, start.getY() + y, start.getZ() + z);
-                    if (isVisible(block.state())) {
+                    LodBlock block = visibleBlock(cellX * cellSize + x, cellY * cellSize + y, cellZ * cellSize + z);
+                    if (block != null) {
                         counts.mergeInt(block, 1, Integer::sum);
                     }
                 }
             }
         }
+        return mostCommon(counts);
     }
 
     private boolean isVisible(BlockState state) {
@@ -102,6 +115,8 @@ public final class LodModelBuilder {
                 || state.getBlock() instanceof AbstractBannerBlock;
     }
 
+    /** Returns the first one if there are several, so the same blocks always give the same model. */
+    @Nullable
     private static LodBlock mostCommon(Object2IntMap<LodBlock> counts) {
         LodBlock best = null;
         int bestCount = 0;
@@ -133,26 +148,31 @@ public final class LodModelBuilder {
 
         // The search runs on a grid with one extra cell on every side, so it can go around the model.
         int width = sizeX + 2;
-        int height = sizeY + 2;
         int depth = sizeZ + 2;
-        BitSet reached = new BitSet(width * height * depth);
+        int layer = width * depth;
+        int total = layer * (sizeY + 2);
+        BitSet closed = new BitSet(total);
+        for (int y = 0; y < sizeY; y++) {
+            for (int z = 0; z < sizeZ; z++) {
+                for (int x = 0; x < sizeX; x++) {
+                    if (opaque[cells[LodModel.index(x, y, z, sizeX, sizeZ)]]) {
+                        closed.set(LodModel.index(x + 1, y + 1, z + 1, width, depth));
+                    }
+                }
+            }
+        }
+
+        // A step over the edge ends up at another edge, which is fine because all edges are outside.
+        int[] steps = {1, -1, width, -width, layer, -layer};
+        BitSet reached = new BitSet(total);
         IntArrayFIFOQueue queue = new IntArrayFIFOQueue();
         reached.set(0);
         queue.enqueue(0);
         while (!queue.isEmpty()) {
             int current = queue.dequeueInt();
-            int x = current % width;
-            int z = current / width % depth;
-            int y = current / width / depth;
-            for (Direction direction : DIRECTIONS) {
-                int nextX = x + direction.getStepX();
-                int nextY = y + direction.getStepY();
-                int nextZ = z + direction.getStepZ();
-                if (nextX < 0 || nextY < 0 || nextZ < 0 || nextX >= width || nextY >= height || nextZ >= depth) {
-                    continue;
-                }
-                int next = LodModel.index(nextX, nextY, nextZ, width, depth);
-                if (!reached.get(next) && !opaque[cell(nextX - 1, nextY - 1, nextZ - 1)]) {
+            for (int step : steps) {
+                int next = current + step;
+                if (next >= 0 && next < total && !reached.get(next) && !closed.get(next)) {
                     reached.set(next);
                     queue.enqueue(next);
                 }
@@ -163,7 +183,7 @@ public final class LodModelBuilder {
             for (int z = 0; z < sizeZ; z++) {
                 for (int x = 0; x < sizeX; x++) {
                     int index = LodModel.index(x + 1, y + 1, z + 1, width, depth);
-                    if (!reached.get(index) && !isTouched(reached, index, width, width * depth)) {
+                    if (!reached.get(index) && !isTouched(reached, index, steps)) {
                         cells[LodModel.index(x, y, z, sizeX, sizeZ)] = LodModel.HIDDEN;
                     }
                 }
@@ -171,27 +191,29 @@ public final class LodModelBuilder {
         }
     }
 
-    private static boolean isTouched(BitSet reached, int index, int stepZ, int stepY) {
-        return reached.get(index - 1) || reached.get(index + 1)
-                || reached.get(index - stepZ) || reached.get(index + stepZ)
-                || reached.get(index - stepY) || reached.get(index + stepY);
+    private static boolean isTouched(BitSet reached, int index, int[] steps) {
+        for (int step : steps) {
+            if (reached.get(index + step)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Blocks that were only used by hidden cells are not needed any more. */
     private void removeUnusedBlocks() {
         List<LodBlock> oldPalette = List.copyOf(palette);
         palette.clear();
-        paletteIndices.clear();
+        short[] newEntries = new short[oldPalette.size() + 1];
         for (int i = 0; i < cells.length; i++) {
-            if (cells[i] > LodModel.EMPTY) {
-                cells[i] = paletteEntry(oldPalette.get(cells[i] - 1));
+            short cell = cells[i];
+            if (cell > LodModel.EMPTY) {
+                if (newEntries[cell] == LodModel.EMPTY) {
+                    palette.add(oldPalette.get(cell - 1));
+                    newEntries[cell] = (short) palette.size();
+                }
+                cells[i] = newEntries[cell];
             }
         }
-    }
-
-    private short cell(int x, int y, int z) {
-        return x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ
-                ? LodModel.EMPTY
-                : cells[LodModel.index(x, y, z, sizeX, sizeZ)];
     }
 }

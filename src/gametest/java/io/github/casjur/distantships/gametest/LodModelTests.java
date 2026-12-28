@@ -118,6 +118,20 @@ public class LodModelTests {
         helper.succeed();
     }
 
+    /** Otherwise players have to download it again when the server has restarted. */
+    @GameTest(template = "empty")
+    public static void firstBlockWinsWhenEquallyCommon(GameTestHelper helper) {
+        List<Block> row = List.of(Blocks.STONE, Blocks.DIRT, Blocks.SAND, Blocks.CLAY, Blocks.GOLD_BLOCK,
+                Blocks.IRON_BLOCK, Blocks.OAK_LOG, Blocks.BRICKS, Blocks.MUD, Blocks.OBSIDIAN);
+        LodModel model = LodModelBuilder.build(cube(130, pos ->
+                (pos.getY() == 0 && pos.getZ() == 0 && pos.getX() < row.size() ? row.get(pos.getX()) : Blocks.AIR)
+                        .defaultBlockState()));
+        helper.assertValueEqual(model.cellSize(), 2, "cell size");
+        helper.assertValueEqual(model.palette().stream().map(block -> block.state().getBlock()).toList(),
+                List.of(Blocks.STONE, Blocks.SAND, Blocks.GOLD_BLOCK, Blocks.OAK_LOG, Blocks.MUD), "blocks");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty")
     public static void fingerprintNoticesChanges(GameTestHelper helper) {
         long before = stoneCube(20, pos -> true).fingerprint();

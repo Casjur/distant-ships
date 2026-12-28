@@ -164,8 +164,10 @@ public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedC
         return result;
     }
 
-    LodBlock getBlock(int x, int y, int z) {
-        return new LodBlock(getBlockState(x, y, z), data.isEmpty() ? null : data.get(BlockPos.asLong(x, y, z)));
+    /** Returns what a block imitates, see {@link ImitatedBlocks}, or null if it is a normal one. */
+    @Nullable
+    CompoundTag getData(int x, int y, int z) {
+        return data.isEmpty() ? null : data.get(BlockPos.asLong(x, y, z));
     }
 
     public BlockState getBlockState(int x, int y, int z) {
