@@ -28,8 +28,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import javax.annotation.Nullable;
-import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -51,6 +52,17 @@ final class SubLevelRecorder implements SubLevelObserver {
 
     /** Some changes do not cause an event, so once in a while all loaded sub-levels are checked. */
     private static final int TICKS_BETWEEN_ROUNDS = 10 * 60 * 20;
+
+    /**
+     * Makes the models. Minecraft makes and loads chunks on its own background threads, which players wait for, so do
+     * not keep those busy.
+     */
+    private static final Executor MODEL_THREAD = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Distant Ships models");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.MIN_PRIORITY);
+        return thread;
+    });
 
     private static final Map<ServerLevel, SubLevelRecorder> RECORDERS = new HashMap<>();
 
@@ -253,7 +265,7 @@ final class SubLevelRecorder implements SubLevelObserver {
         int request = known.requestModel();
         long lastFingerprint = known.fingerprint();
         CompletableFuture
-                .supplyAsync(() -> makeModel(snapshot, partSnapshots, lastFingerprint), Util.backgroundExecutor())
+                .supplyAsync(() -> makeModel(snapshot, partSnapshots, lastFingerprint), MODEL_THREAD)
                 .thenAcceptAsync(result -> {
                     long start = System.nanoTime();
                     if (result != null) {

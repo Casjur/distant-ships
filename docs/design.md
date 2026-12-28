@@ -26,7 +26,7 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
 - Keeps a list of sub-levels: position, rotation and a simplified model. The list is separate from Sable's
   loaded ones, so an unloaded sub-level stays visible at its last known position.
 - Builds a model once, and again only after the blocks change. Blocks are read on the server
-  thread; the model is built on another thread.
+  thread; the model is built on a thread of its own with a low priority, so making chunks does not have to wait for it.
 - Sends a model only to players who do not have it yet, and spreads large amounts over time. Movement is sent less often for
   sub-levels that are further away, and not at all for those that do not move.
 
