@@ -16,7 +16,22 @@ These commands bring you to a good place to look. They need cheats.
 | `/function testworld:moving` | Ships that fly in circles, also when nobody is near |
 | `/function testworld:overview` | High above the world |
 
-`/distantships status` shows how many ships the server knows, and how many are loaded.
+`/distantships status` shows how many ships the server knows, how many are loaded, and how much time the mod takes.
+
+## Load test
+
+`/loadtest start <players> <ships> <moving> [seconds]` adds simulated players who fly around, unloaded ships until there
+are as many as you asked for, and lets some of the loaded ones move. For example, `/loadtest start 20 3000 60 60`.
+
+- The bar at the top shows the time that each tick takes, for the whole server and for the mod.
+- Simulated players glow, and `/spectate loadtest_8` flies along with one of them.
+- It first waits until everyone has received their models. Then it measures for the number of seconds, or until
+  `/loadtest stop`.
+- The results are shown in the chat and in the log, so it also works from the console of a server.
+
+A tick may take 50 ms. With many players, the whole server can take longer than that while they join, because it has to
+load the world around all of them. Everything is removed at the end. Only use this in a test world, because a crash can
+leave the extra ships behind.
 
 ## Making it again
 

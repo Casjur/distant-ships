@@ -105,7 +105,7 @@ public final class SubLevelStore {
                 // It was forgotten and found again elsewhere, and only one of the files was written before a crash.
                 store.changedFiles.add(file);
             } else {
-                store.add(new KnownSubLevel(store, file, subLevel, store.nextNetworkId++));
+                store.add(file, subLevel);
             }
         }));
         return store;
@@ -176,6 +176,13 @@ public final class SubLevelStore {
         return known;
     }
 
+    /** Adds a sub-level that is not loaded. */
+    KnownSubLevel add(String file, SavedSubLevel saved) {
+        KnownSubLevel subLevel = new KnownSubLevel(this, file, saved, nextNetworkId++);
+        add(subLevel);
+        return subLevel;
+    }
+
     private void add(KnownSubLevel subLevel) {
         subLevels.put(subLevel.id(), subLevel);
         subLevelsByFile.computeIfAbsent(subLevel.file(), unused -> new HashSet<>()).add(subLevel);
@@ -211,6 +218,7 @@ public final class SubLevelStore {
 
     /** Starts writing the files with changes. Only makes a copy on this thread. */
     public void save() {
+        long start = System.nanoTime();
         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         if (container != null) {
             updatePoses(container);
@@ -225,6 +233,7 @@ public final class SubLevelStore {
             files.write(file, saved, () -> level.getServer().execute(() -> changedFiles.add(file)));
         }
         changedFiles.clear();
+        ServerCost.addSince(start);
     }
 
     public void waitForWrites() {
