@@ -366,9 +366,12 @@ public final class SubLevelRecorder implements SubLevelObserver {
      * is connected to can be unloaded already, so those are looked up in the store.
      */
     private boolean isTooSmallToRemember(ServerSubLevel subLevel) {
+        if (!isTooSmall(ownSize(subLevel))) {
+            return false;
+        }
         KnownSubLevel known = store().find(subLevel.getUniqueId());
-        return isTooSmall(ownSize(subLevel))
-                && (known == null || store().isAlone(known));
+        // If nothing changed, the last check was right. A dragon can have a hundred small segments that unload at once.
+        return known == null || outdated.contains(subLevel) && store().isAlone(known);
     }
 
     /** See {@link KnownSubLevel#reach}. Sable already keeps an unloaded sub-level when it tells that it is removed. */
