@@ -1,7 +1,9 @@
 package io.github.casjur.distantships.server;
 
 import io.github.casjur.distantships.DistantShips;
-import io.github.casjur.distantships.network.LodModelPayload;
+import io.github.casjur.distantships.network.LodPayloads;
+import io.github.casjur.distantships.network.LodRequestPayload;
+import io.github.casjur.distantships.network.LodSubLevelPayload;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +16,8 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** Sends models to players. Each player gets a turn twice per second, and the turns are spread over the ticks. */
 @EventBusSubscriber(modid = DistantShips.MODID)
@@ -26,6 +30,18 @@ final class LodSender {
     private LodSender() {}
 
     @SubscribeEvent
+    static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
+        LodPayloads.registerToServer(event, LodSender::onRequest);
+    }
+
+    private static void onRequest(LodRequestPayload payload, IPayloadContext context) {
+        LevelView current = VIEWS.get(context.player().getUUID());
+        if (current != null) {
+            current.view.request(payload.networkIds());
+        }
+    }
+
+    @SubscribeEvent
     static void onLevelTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level)) {
             return;
@@ -35,7 +51,7 @@ final class LodSender {
         for (int i = level.getServer().getTickCount() % TICKS_BETWEEN_UPDATES; i < players.size();
                 i += TICKS_BETWEEN_UPDATES) {
             ServerPlayer player = players.get(i);
-            if (player.connection.hasChannel(LodModelPayload.TYPE)) {
+            if (player.connection.hasChannel(LodSubLevelPayload.TYPE)) {
                 update(player, level);
             }
         }

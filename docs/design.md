@@ -27,12 +27,12 @@ Sable keeps handling nearby sub-levels. Beyond its range, this mod shows a simpl
   loaded ones, so an unloaded sub-level stays visible at its last known position.
 - Builds a model once, and again only after the blocks change. Blocks are read on the server
   thread; the model is built on another thread.
-- Sends a model once, and spreads large amounts over time. Movement is sent less often for
+- Sends a model only to players who do not have it yet, and spreads large amounts over time. Movement is sent less often for
   sub-levels that are further away, and not at all for those that do not move.
 
 **Client**
 
-- Later: saves models on disk, so rejoining does not download them again.
+- Saves models on disk, so rejoining does not download them again.
 - Draws each moving model as one mesh and smooths its movement between updates. Combines models that stand still.
 - Hides the model while Sable shows the real sub-level.
 
@@ -100,8 +100,12 @@ sub-levels that are deleted while the mod is not installed stay in the list.
 
 ## Networking
 
-There are four messages, all from the server to the client: a new or changed model, new positions, changes in how parts
-move, and models to forget. The channel is optional, so players without the mod can still join.
+The server tells clients about new or changed sub-levels, new positions, changes in how parts move, and sub-levels to
+forget. The channel is optional, so players without the mod can still join.
+
+Models are sent separately, because most players already have them. The server only sends the hash of a model, which is
+half of its SHA-256. The client looks for it on its disk, and asks the server for the models that are not there. The server
+only sends a model that it told that player about, and only once each time, so nobody can make it send more than that.
 
 - Each player gets an update twice per second. A tenth of the players gets one in each tick, so the work is spread
   evenly.
@@ -112,7 +116,8 @@ move, and models to forget. The channel is optional, so players without the mod 
 - A full scan uses a grid with cells of 512 x 512 blocks. Each cell only has sub-levels of about the same size, so it can
   be skipped if they are all too small to see from there. A grid by position alone would not help much, because players
   can see about as far as the map is large.
-- Models are sent nearest first, up to a number of kilobytes per second. Changed models are sent again, but beyond
+- New sub-levels and models are sent nearest first, up to a number of kilobytes per second together. Hashes get at most
+  half of that, so models nearby do not have to wait for everything far away. Changed models are sent again, but beyond
   1000 blocks at most every 5 minutes.
 - Small sub-levels are only sent to players who are close enough: up to 400 blocks away for each block of size, where
   they are about two pixels wide. For connected sub-levels, the size of the whole group counts.
@@ -120,6 +125,26 @@ move, and models to forget. The channel is optional, so players without the mod 
   movement of less than about a pixel is not sent.
 
 See [Large numbers](#large-numbers) for how long an update takes.
+
+Models on the client are in `distantships/models` in the folder of the game, in a file for each hash:
+
+- A changed model has another hash, so an old one can never be used by mistake. Sub-levels that look the same share a
+  file, also on different servers.
+- When the folder is larger than 100 MB while joining a server, the models that were not used for the longest time are
+  removed.
+- The host of a world does not use it, because then nothing goes over the internet.
+- Another thread uses the files. Reading 10,000 small models takes 3.6 seconds, and writing them 15 seconds.
+
+Measured on a local server with the test world, with 483 sub-levels in view and 64 KB per second:
+
+| | Downloaded models | Time until all are there |
+|---|---|---|
+| Joining for the first time | 389 KB | 7.1 s |
+| Joining again, after restarting the game and the server | 0 KB | 1.1 s |
+| Coming back after flying far away | 0 KB | 1.0 s |
+
+An update of the mod can change how models are stored. Each model is then downloaded once more, after its sub-level was
+loaded on the server.
 
 Considered, but not worth it for now:
 
@@ -286,7 +311,7 @@ Copycats do not connect their textures the way a player may have set them.
 6. Done: large numbers of sub-levels, up to tens of thousands.
 7. Fix the [blocks that look wrong](#blocks-that-look-wrong). The most noticeable ones are done.
 8. Near the end: more settings, such as whether parts turn, how small a part or sub-level may look before it is left out,
-   and from how close textures are shown.
+   from how close textures are shown, and how much space saved models may take up.
 
 ## Open questions
 

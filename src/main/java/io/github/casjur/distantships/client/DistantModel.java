@@ -2,6 +2,7 @@ package io.github.casjur.distantships.client;
 
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import io.github.casjur.distantships.model.LodAssembly;
+import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPose;
 import java.util.ArrayList;
@@ -33,11 +34,16 @@ final class DistantModel implements AutoCloseable {
     /** How far the real sub-level, or one that it is connected to, was ahead of the motion when it was last seen. */
     private final Vector3d lead = new Vector3d();
     private long leadMillis;
-    /** The number of models that were received, to recognise ones that are finished too late. */
+    /** The model that the sub-level should have. It may still have to be downloaded. */
+    @Nullable
+    private ModelHash modelHash;
+    private boolean isWaiting;
+    /** Goes up when {@link #modelHash} changes, to recognise models that are finished too late. */
     private int modelRequests;
     private int version;
 
-    /** The model as it was received. Unpacked, it can take a hundred times more memory. */
+    /** The model that is visible now, as it was received. Unpacked, it can take a hundred times more memory. */
+    @Nullable
     private byte[] encodedModel;
     /** The last known motions of the parts. They can belong to a model that is not finished yet. */
     private List<LodPartMotion> partMotions = List.of();
@@ -122,17 +128,35 @@ final class DistantModel implements AutoCloseable {
         return AABB.ofSize(new Vec3(center.x, center.y, center.z), size, size, size);
     }
 
-    /** Remembers a new model, which replaces the current one when it is finished. */
-    int startModel(byte[] newModel, List<LodPartMotion> motions) {
-        encodedModel = newModel;
+    /** Waits for a new model, which replaces the current one when it is finished. */
+    int startModel(ModelHash newHash, List<LodPartMotion> motions) {
+        modelHash = newHash;
+        isWaiting = true;
         partMotions = motions;
         return ++modelRequests;
     }
 
-    int currentRequest() {
+    /** Whether the model with this hash was received, although it may not be visible yet. */
+    boolean hasReceived(ModelHash hash) {
+        return !isWaiting && hash.equals(modelHash);
+    }
+
+    boolean isWaitingFor(ModelHash hash) {
+        return isWaiting && hash.equals(modelHash);
+    }
+
+    /** Call this when the model is received, and give the result to {@link #finishModel}. */
+    int stopWaiting() {
+        isWaiting = false;
         return modelRequests;
     }
 
+    boolean isCurrent(int request) {
+        return request == modelRequests;
+    }
+
+    /** Only null while nothing is visible. */
+    @Nullable
     byte[] encodedModel() {
         return encodedModel;
     }
@@ -147,15 +171,18 @@ final class DistantModel implements AutoCloseable {
     }
 
     /**
-     * Sets the model, unless a newer one was received in the meantime.
+     * Sets the model, unless the server told about a newer one in the meantime.
      *
-     * @param levels for the body, followed by each of the parts
+     * @param encoded the same model as it was received
+     * @param levels  for the body, followed by each of the parts
      */
-    void finishModel(int request, LodAssembly model, List<List<LodLevel>> levels, long nowMillis) {
+    void finishModel(
+            int request, byte[] encoded, LodAssembly model, List<List<LodLevel>> levels, long nowMillis) {
         if (request != modelRequests) {
             return;
         }
         close();
+        encodedModel = encoded;
         LodPiece newBody = new LodPiece(model.body(), levels.getFirst(), model.body().center());
         body = newBody.isEmpty() ? null : newBody;
         halfSize = new Vector3d(model.body().sizeX(), model.body().sizeY(), model.body().sizeZ())
@@ -176,10 +203,11 @@ final class DistantModel implements AutoCloseable {
     /**
      * Sets the meshes with textures, unless they are not needed any more.
      *
-     * @param meshes for the body, followed by each of the parts
+     * @param encoded the model that they were made from
+     * @param meshes  for the body, followed by each of the parts
      */
-    void finishTexturedMeshes(int request, List<Optional<LodMesh.Data>> meshes) {
-        if (request != modelRequests || !isTexturedMeshRequested || body == null) {
+    void finishTexturedMeshes(byte[] encoded, List<Optional<LodMesh.Data>> meshes) {
+        if (encoded != encodedModel || !isTexturedMeshRequested || body == null) {
             meshes.forEach(data -> data.ifPresent(LodMesh.Data::close));
             return;
         }

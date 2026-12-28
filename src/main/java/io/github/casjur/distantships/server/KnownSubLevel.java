@@ -2,9 +2,9 @@ package io.github.casjur.distantships.server;
 
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
+import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPose;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
@@ -28,6 +28,8 @@ public final class KnownSubLevel {
 
     @Nullable
     private byte[] model;
+    @Nullable
+    private ModelHash modelHash;
     /** The middle of the model, in the coordinates of Sable's plot. */
     private final Vector3d modelCenter = new Vector3d();
     private double modelRadius;
@@ -35,7 +37,6 @@ public final class KnownSubLevel {
     private List<LodPartMotion> partMotions = List.of();
     private MovingParts movingParts = MovingParts.NONE;
     private List<Double> partSizes = List.of();
-    private int modelVersion;
     /** The number of times that a new model was started, to recognise models that are finished too late. */
     private int modelRequests;
     /** Identifies the blocks that the model was made from, or 0 if that is not known. */
@@ -63,6 +64,7 @@ public final class KnownSubLevel {
         this.groupSize = saved.groupSize();
         this.pose.set(saved.pose());
         this.model = saved.model();
+        this.modelHash = model == null ? null : ModelHash.of(model);
         this.modelCenter.set(saved.modelCenter());
         this.modelRadius = saved.modelRadius();
         this.partMotions = saved.partMotions();
@@ -106,9 +108,10 @@ public final class KnownSubLevel {
         return model;
     }
 
-    /** Goes up when the model changes. */
-    int modelVersion() {
-        return modelVersion;
+    /** Identifies the model. Null if there is no model yet. */
+    @Nullable
+    ModelHash modelHash() {
+        return modelHash;
     }
 
     /** Where clients should show the model. Only meaningful if there is a model. Replaced when it changes. */
@@ -185,12 +188,13 @@ public final class KnownSubLevel {
             return;
         }
         fingerprint = newFingerprint;
-        if (!Arrays.equals(model, newModel)) {
+        ModelHash newHash = ModelHash.of(newModel);
+        if (!newHash.equals(modelHash)) {
             model = newModel;
+            modelHash = newHash;
             modelCenter.set(newCenter);
             modelRadius = newRadius;
             partMotions = newMotions;
-            modelVersion++;
             updateNetworkPose();
             store.onChanged(this);
         }

@@ -1,11 +1,15 @@
 package io.github.casjur.distantships.server;
 
+import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodModelPayload;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPartsPayload;
 import io.github.casjur.distantships.network.LodPose;
 import io.github.casjur.distantships.network.LodPosesPayload;
 import io.github.casjur.distantships.network.LodRemovePayload;
+import io.github.casjur.distantships.network.LodSubLevelPayload;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -22,7 +26,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Knows which models a player has, and sends what is missing or has changed.
+ * Knows which sub-levels a player was told about, and sends what is missing or has changed.
+ *
+ * <p>Models are the largest part, and many players still have them on disk. So the client is only told which model a
+ * sub-level has, and then asks for the ones that it does not have.
  *
  * <p>Most sub-levels are not loaded, so they do not move or change. To keep updates cheap with many sub-levels and
  * players, an update normally only looks at the ones that are loaded or were recently. A full scan, which looks at the
@@ -40,6 +47,9 @@ public final class PlayerView {
 
     /** Movement is only sent if it is larger than the distance divided by this, which is about a pixel. */
     private static final double DISTANCE_PER_MOVEMENT = 1000;
+
+    /** About how many bytes it takes to tell a client about a sub-level. */
+    private static final int BYTES_PER_SUB_LEVEL = 80;
 
     /** Changed models beyond this distance are sent at most once per this many updates, which is 5 minutes. */
     private static final double SLOW_MODEL_DISTANCE = 1000;
@@ -62,10 +72,15 @@ public final class PlayerView {
     private static final double MOVEMENT_BETWEEN_SCANS = 100;
 
     private final Map<KnownSubLevel, Sent> sent = new HashMap<>();
+    /** The same as {@link #sent}, by network id. */
+    private final Int2ObjectMap<Sent> sentById = new Int2ObjectOpenHashMap<>();
     /** The part of {@link #sent} that can move. Looked up once in a while, because that takes most of the time. */
     private final List<Sent> movable = new ArrayList<>();
-    /** The models that still have to be sent, nearest first. */
+    /** The sub-levels that the player still has to be told about, nearest first. */
     private final Set<KnownSubLevel> missing = new LinkedHashSet<>();
+    /** The models that the player asked for. */
+    private final List<Sent> requested = new ArrayList<>();
+    private boolean isRequestedSorted = true;
     private int updates;
 
     @Nullable
@@ -76,7 +91,8 @@ public final class PlayerView {
      * Sends everything that is due.
      *
      * @param maxDistance   how far away the player can see sub-levels
-     * @param maxModelBytes how much may be sent on models. The nearest ones go first, and at least one is sent.
+     * @param maxModelBytes how much may be sent on new sub-levels and models. The nearest ones go first, and at least
+     *                      one is sent.
      */
     public void update(SubLevelStore store, Vec3 player, double maxDistance, int maxModelBytes,
             Consumer<CustomPacketPayload> out) {
@@ -105,7 +121,25 @@ public final class PlayerView {
             }
             sendPoses(movable, player, isCheckDue, out);
         }
-        sendModels(store, maxModelBytes, out);
+        // Half is for models, so they do not have to wait until the player knows about everything far away.
+        int bytes = sendMissing(store, maxModelBytes / 2, out);
+        sendModels(player, maxModelBytes - bytes, out);
+    }
+
+    /**
+     * Sends models in the next updates. Each one is only sent once, unless the player is told about it again.
+     *
+     * @param networkIds chosen by the client, so they can be anything
+     */
+    public void request(List<Integer> networkIds) {
+        for (int networkId : networkIds) {
+            Sent last = sentById.get(networkId);
+            if (last != null && !last.isRequested) {
+                last.isRequested = true;
+                requested.add(last);
+                isRequestedSorted = false;
+            }
+        }
     }
 
     private boolean isScanDue(Vec3 player) {
@@ -124,13 +158,16 @@ public final class PlayerView {
             }
         }
         if (!old.isEmpty()) {
-            old.forEach(sent::remove);
+            for (KnownSubLevel subLevel : old) {
+                sent.remove(subLevel);
+                sentById.remove(subLevel.networkPose().networkId());
+            }
             out.accept(new LodRemovePayload(
                     old.stream().map(subLevel -> subLevel.networkPose().networkId()).toList()));
         }
     }
 
-    /** Adds the sub-levels of which a model has to be sent to {@link #missing}. */
+    /** Adds the sub-levels that the player has to be told about to {@link #missing}. */
     private void findMissing(
             Collection<KnownSubLevel> subLevels, SubLevelStore store, Vec3 player, double maxDistance) {
         boolean isChanged = false;
@@ -142,7 +179,7 @@ public final class PlayerView {
             double distance = distance(subLevel, player);
             if (last == null
                     ? distance <= range(subLevel.groupSize(), maxDistance)
-                    : isNewModelDue(subLevel, last, distance)) {
+                    : isChangeDue(subLevel, last, distance)) {
                 isChanged |= missing.add(subLevel);
             }
         }
@@ -164,9 +201,9 @@ public final class PlayerView {
         }
     }
 
-    private boolean isNewModelDue(KnownSubLevel subLevel, Sent last, double distance) {
-        return (last.modelVersion != subLevel.modelVersion() || !last.group.equals(subLevel.group()))
-                && (distance < SLOW_MODEL_DISTANCE || updates - last.modelUpdate >= UPDATES_BETWEEN_SLOW_MODELS);
+    private boolean isChangeDue(KnownSubLevel subLevel, Sent last, double distance) {
+        return (!last.modelHash.equals(subLevel.modelHash()) || !last.group.equals(subLevel.group()))
+                && (distance < SLOW_MODEL_DISTANCE || updates - last.update >= UPDATES_BETWEEN_SLOW_MODELS);
     }
 
     private static double range(double groupSize, double maxDistance) {
@@ -183,7 +220,7 @@ public final class PlayerView {
                 continue;
             }
             double distance = distance(subLevel, player);
-            if (last.partMotions != subLevel.partMotions() && last.modelVersion == subLevel.modelVersion()
+            if (last.partMotions != subLevel.partMotions() && last.modelHash.equals(subLevel.modelHash())
                     && (all || isPoseDue(distance))
                     && MovingParts.isDifferent(last.partMotions, subLevel.partMotions(), subLevel.partSizes(),
                             distance / DISTANCE_PER_PART_BLOCK)) {
@@ -200,26 +237,52 @@ public final class PlayerView {
         }
     }
 
-    private void sendModels(SubLevelStore store, int maxBytes, Consumer<CustomPacketPayload> out) {
+    /** Returns about how many bytes were sent. */
+    private int sendMissing(SubLevelStore store, int maxBytes, Consumer<CustomPacketPayload> out) {
         int bytes = 0;
-        for (Iterator<KnownSubLevel> iterator = missing.iterator(); iterator.hasNext(); ) {
+        for (Iterator<KnownSubLevel> iterator = missing.iterator(); iterator.hasNext() && bytes < maxBytes; ) {
             KnownSubLevel subLevel = iterator.next();
+            iterator.remove();
             if (!store.isKnown(subLevel)) {
-                iterator.remove();
                 continue;
             }
-            int size = subLevel.model().length;
-            if (bytes > 0 && bytes + size > maxBytes) {
-                return;
-            }
-            bytes += size;
-            iterator.remove();
-            out.accept(new LodModelPayload(subLevel.id(), subLevel.group(), subLevel.networkPose(), subLevel.model(),
-                    subLevel.partMotions()));
+            bytes += BYTES_PER_SUB_LEVEL;
+            out.accept(new LodSubLevelPayload(subLevel.id(), subLevel.group(), subLevel.networkPose(),
+                    subLevel.modelHash(), subLevel.partMotions()));
             Sent now = new Sent(subLevel, updates);
             sent.put(subLevel, now);
+            sentById.put(subLevel.networkPose().networkId(), now);
             movable.add(now);
         }
+        return bytes;
+    }
+
+    private void sendModels(Vec3 player, int maxBytes, Consumer<CustomPacketPayload> out) {
+        if (!isRequestedSorted) {
+            requested.sort(Comparator.comparingDouble(last -> distance(last.subLevel, player)));
+            isRequestedSorted = true;
+        }
+        int bytes = 0;
+        int done = 0;
+        for (Sent last : requested) {
+            KnownSubLevel subLevel = last.subLevel;
+            // Otherwise it was removed, or the player was told about a newer model and will ask for that.
+            if (sent.get(subLevel) == last) {
+                if (last.modelHash.equals(subLevel.modelHash())) {
+                    int size = subLevel.model().length;
+                    if (bytes > 0 && bytes + size > maxBytes) {
+                        break;
+                    }
+                    bytes += size;
+                    out.accept(new LodModelPayload(subLevel.networkPose().networkId(), subLevel.model()));
+                } else {
+                    // It changed in the meantime.
+                    missing.add(subLevel);
+                }
+            }
+            done++;
+        }
+        requested.subList(0, done).clear();
     }
 
     private boolean isPoseDue(double distance) {
@@ -240,16 +303,17 @@ public final class PlayerView {
 
     private static final class Sent {
         private final KnownSubLevel subLevel;
-        private final int modelVersion;
-        private final int modelUpdate;
+        private final ModelHash modelHash;
+        private final int update;
         private final UUID group;
         private LodPose pose;
         private List<LodPartMotion> partMotions;
+        private boolean isRequested;
 
         private Sent(KnownSubLevel subLevel, int update) {
             this.subLevel = subLevel;
-            modelVersion = subLevel.modelVersion();
-            modelUpdate = update;
+            modelHash = subLevel.modelHash();
+            this.update = update;
             group = subLevel.group();
             pose = subLevel.networkPose();
             partMotions = subLevel.partMotions();

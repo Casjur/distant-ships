@@ -7,14 +7,19 @@ import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.model.LodModel;
 import io.github.casjur.distantships.model.LodModelCodec;
+import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodModelPayload;
 import io.github.casjur.distantships.network.LodPartsPayload;
 import io.github.casjur.distantships.network.LodPayloads;
 import io.github.casjur.distantships.network.LodPose;
 import io.github.casjur.distantships.network.LodPosesPayload;
 import io.github.casjur.distantships.network.LodRemovePayload;
+import io.github.casjur.distantships.network.LodRequestPayload;
+import io.github.casjur.distantships.network.LodSubLevelPayload;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
@@ -39,8 +44,12 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.joml.Vector3d;
@@ -51,6 +60,13 @@ final class DistantModels {
     /** By network id. */
     private static final Int2ObjectMap<DistantModel> MODELS = new Int2ObjectOpenHashMap<>();
 
+    /** The network ids of models that the server still has to be asked for. */
+    private static final IntList REQUESTS = new IntArrayList();
+
+    private static final long MAX_CACHE_BYTES = 100 * 1024 * 1024;
+    private static final ModelCache CACHE =
+            new ModelCache(FMLPaths.GAMEDIR.get().resolve(DistantShips.MODID).resolve("models"), MAX_CACHE_BYTES);
+
     private static final StillModels STILL_MODELS = new StillModels();
     private static final LodBatch BATCH = new LodBatch();
 
@@ -60,11 +76,19 @@ final class DistantModels {
 
     @SubscribeEvent
     static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
-        LodPayloads.register(event, DistantModels::onModel, DistantModels::onPoses,
+        LodPayloads.registerToClient(event, DistantModels::onSubLevel, DistantModels::onModel, DistantModels::onPoses,
                 DistantModels::onParts, DistantModels::onRemove);
     }
 
-    private static void onModel(LodModelPayload payload, IPayloadContext context) {
+    /** The server only has to send models over a real connection, so the host of a world does not need the cache. */
+    @SubscribeEvent
+    static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        if (!event.getConnection().isMemoryConnection()) {
+            CACHE.clean();
+        }
+    }
+
+    private static void onSubLevel(LodSubLevelPayload payload, IPayloadContext context) {
         LodPose pose = payload.pose();
         DistantModel model = MODELS.get(pose.networkId());
         if (model == null) {
@@ -74,12 +98,55 @@ final class DistantModels {
             model.setGroup(payload.group());
             model.motion().moveTo(pose, Util.getMillis());
         }
-        loadModel(model, payload);
+        if (model.hasReceived(payload.modelHash())) {
+            model.changePartMotions(payload.motions(), Util.getMillis());
+        } else {
+            findModel(pose.networkId(), model, payload, context.connection().isMemoryConnection());
+        }
     }
 
-    private static void loadModel(DistantModel target, LodModelPayload payload) {
-        byte[] bytes = payload.model();
-        int request = target.startModel(bytes, payload.motions());
+    /** Uses the model from the disk, or asks the server for it. */
+    private static void findModel(
+            int networkId, DistantModel target, LodSubLevelPayload payload, boolean isMemoryConnection) {
+        int request = target.startModel(payload.modelHash(), payload.motions());
+        if (isMemoryConnection) {
+            REQUESTS.add(networkId);
+            return;
+        }
+        CACHE.read(payload.modelHash()).thenAcceptAsync(bytes -> {
+            // The sub-level may have been removed or changed in the meantime.
+            if (MODELS.get(networkId) == target && target.isCurrent(request)) {
+                if (bytes == null) {
+                    REQUESTS.add(networkId);
+                } else {
+                    loadModel(networkId, target, bytes);
+                }
+            }
+        }, Minecraft.getInstance());
+    }
+
+    @SubscribeEvent
+    static void onClientTick(ClientTickEvent.Post event) {
+        if (!REQUESTS.isEmpty()) {
+            IntList next = REQUESTS.subList(0, Math.min(REQUESTS.size(), LodRequestPayload.MAX_IDS));
+            PacketDistributor.sendToServer(new LodRequestPayload(List.copyOf(next)));
+            next.clear();
+        }
+    }
+
+    private static void onModel(LodModelPayload payload, IPayloadContext context) {
+        DistantModel target = MODELS.get(payload.networkId());
+        ModelHash hash = ModelHash.of(payload.model());
+        if (target != null && target.isWaitingFor(hash)) {
+            loadModel(payload.networkId(), target, payload.model());
+            if (!context.connection().isMemoryConnection()) {
+                CACHE.write(hash, payload.model());
+            }
+        }
+    }
+
+    private static void loadModel(int networkId, DistantModel target, byte[] bytes) {
+        int request = target.stopWaiting();
         HolderGetter<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
         CompletableFuture
                 .supplyAsync(() -> {
@@ -87,9 +154,9 @@ final class DistantModels {
                     return new Result(model, pieces(model).map(LodLevel::of).toList());
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(result -> {
-                    // The model may have been removed in the meantime.
-                    if (MODELS.containsValue(target)) {
-                        target.finishModel(request, result.model(), result.levels(), Util.getMillis());
+                    // The sub-level may have been removed in the meantime.
+                    if (MODELS.get(networkId) == target) {
+                        target.finishModel(request, bytes, result.model(), result.levels(), Util.getMillis());
                     }
                 }, Minecraft.getInstance())
                 .exceptionally(error -> {
@@ -99,14 +166,13 @@ final class DistantModels {
     }
 
     private static void loadTexturedMesh(DistantModel target) {
-        int request = target.currentRequest();
         byte[] bytes = target.encodedModel();
         HolderGetter<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
         CompletableFuture
                 .supplyAsync(() -> {
                     return pieces(decode(bytes, blocks)).map(DistantModels::makeTexturedMesh).toList();
                 }, Util.backgroundExecutor())
-                .thenAcceptAsync(meshes -> target.finishTexturedMeshes(request, meshes), Minecraft.getInstance())
+                .thenAcceptAsync(meshes -> target.finishTexturedMeshes(bytes, meshes), Minecraft.getInstance())
                 .exceptionally(error -> {
                     DistantShips.LOGGER.error("Could not make textures for {}", target.subLevelId(), error);
                     return null;
@@ -162,6 +228,7 @@ final class DistantModels {
         if (event.getLevel() instanceof ClientLevel) {
             MODELS.values().forEach(DistantModel::close);
             MODELS.clear();
+            REQUESTS.clear();
             STILL_MODELS.clear();
         }
     }

@@ -5,12 +5,15 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.casjur.distantships.DistantShips;
+import io.github.casjur.distantships.model.ModelHash;
 import io.github.casjur.distantships.network.LodModelPayload;
 import io.github.casjur.distantships.network.LodPartMotion;
 import io.github.casjur.distantships.network.LodPartsPayload;
 import io.github.casjur.distantships.network.LodPose;
 import io.github.casjur.distantships.network.LodPosesPayload;
 import io.github.casjur.distantships.network.LodRemovePayload;
+import io.github.casjur.distantships.network.LodRequestPayload;
+import io.github.casjur.distantships.network.LodSubLevelPayload;
 import io.github.casjur.distantships.server.KnownSubLevel;
 import io.github.casjur.distantships.server.PlayerView;
 import io.github.casjur.distantships.server.SubLevelStore;
@@ -25,6 +28,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -100,9 +104,9 @@ public class PlayerViewTests {
                 .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
                 .thenExecute(() -> {
                     List<LodPartMotion> motions = update(view, store, player).stream()
-                            .filter(payload -> payload instanceof LodModelPayload model
-                                    && model.subLevelId().equals(id))
-                            .flatMap(payload -> ((LodModelPayload) payload).motions().stream())
+                            .filter(payload -> payload instanceof LodSubLevelPayload told
+                                    && told.subLevelId().equals(id))
+                            .flatMap(payload -> ((LodSubLevelPayload) payload).motions().stream())
                             .toList();
                     helper.assertValueEqual(motions.size(), 1, "parts");
                     // 0.1 radians per tick is 2 per second.
@@ -209,17 +213,112 @@ public class PlayerViewTests {
     }
 
     @GameTest(template = "empty")
-    public static void modelSurvivesTheNetwork(GameTestHelper helper) {
+    public static void modelIsOnlySentWhenRequested(GameTestHelper helper) {
+        ServerSubLevel subLevel = TestSubLevels.assemble(helper);
+        UUID id = subLevel.getUniqueId();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        Vec3 player = new Vec3(subLevel.logicalPose().position().x, 0, subLevel.logicalPose().position().z);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(hasModel(store, id), "There is no model yet"))
+                .thenExecute(() -> {
+                    byte[] model = store.find(id).model();
+                    LodSubLevelPayload told = find(id, update(view, store, player));
+                    helper.assertValueEqual(told.modelHash(), ModelHash.of(model), "hash");
+                    int networkId = told.pose().networkId();
+
+                    helper.assertTrue(requestedModels(update(view, store, player)).isEmpty(), "Sent without a request");
+                    view.request(List.of(networkId, networkId, -1, Integer.MAX_VALUE));
+                    List<LodModelPayload> models = requestedModels(update(view, store, player));
+                    helper.assertValueEqual(models.size(), 1, "models");
+                    helper.assertValueEqual(models.getFirst().networkId(), networkId, "network id");
+                    helper.assertTrue(Arrays.equals(models.getFirst().model(), model), "The model is different");
+
+                    view.request(List.of(networkId));
+                    helper.assertTrue(requestedModels(update(view, store, player)).isEmpty(), "Sent twice");
+
+                    // Another player has to be told about the sub-level first.
+                    PlayerView other = new PlayerView();
+                    other.request(List.of(networkId));
+                    helper.assertTrue(requestedModels(update(other, store, player)).isEmpty(), "Sent too early");
+
+                    // Someone who comes back can ask again, because the model may be gone from the disk.
+                    update(view, store, player.add(5000, 0, 0));
+                    helper.assertValueEqual(
+                            modelsOf(id, update(view, store, player)), 1L, "times told after returning");
+                    view.request(List.of(networkId));
+                    helper.assertValueEqual(
+                            requestedModels(update(view, store, player)).size(), 1, "models after returning");
+                    SubLevelContainer.getContainer(helper.getLevel())
+                            .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
+    public static void requestedModelsAreSpreadOverTime(GameTestHelper helper) {
+        List<ServerSubLevel> subLevels = Stream.generate(() -> TestSubLevels.assemble(helper)).limit(3).toList();
+        List<UUID> ids = subLevels.stream().map(ServerSubLevel::getUniqueId).toList();
+        SubLevelStore store = SubLevelStore.get(helper.getLevel());
+        PlayerView view = new PlayerView();
+        Vector3dc position = subLevels.getFirst().logicalPose().position();
+        Vec3 player = new Vec3(position.x(), 0, position.z());
+        helper.startSequence()
+                .thenWaitUntil(() -> ids.forEach(
+                        id -> helper.assertTrue(hasModel(store, id), "There is no model yet")))
+                .thenExecute(() -> {
+                    List<CustomPacketPayload> told = update(view, store, player);
+                    view.request(ids.stream().map(id -> find(id, told).pose().networkId()).toList());
+                    for (int i = 0; i < 3; i++) {
+                        List<CustomPacketPayload> sent = new ArrayList<>();
+                        view.update(store, player, 1000, 1, sent::add);
+                        helper.assertValueEqual(requestedModels(sent).size(), 1, "models in one update");
+                    }
+                    subLevels.forEach(subLevel -> SubLevelContainer.getContainer(helper.getLevel())
+                            .removeSubLevel(subLevel, SubLevelRemovalReason.REMOVED));
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
+    public static void messagesSurviveTheNetwork(GameTestHelper helper) {
         LodPose pose = new LodPose(5, new Vector3d(1, 2, 3), new Quaternionf());
-        LodModelPayload payload =
-                new LodModelPayload(UUID.randomUUID(), UUID.randomUUID(), pose, new byte[] {1, 2}, List.of());
-        ByteBuf buffer = Unpooled.buffer();
-        LodModelPayload.STREAM_CODEC.encode(buffer, payload);
-        LodModelPayload copy = LodModelPayload.STREAM_CODEC.decode(buffer);
-        helper.assertValueEqual(copy.subLevelId(), payload.subLevelId(), "id");
-        helper.assertValueEqual(copy.group(), payload.group(), "group");
-        helper.assertTrue(Arrays.equals(copy.model(), payload.model()), "The model is different");
+        byte[] model = {1, 2};
+        LodSubLevelPayload subLevel = new LodSubLevelPayload(
+                UUID.randomUUID(), UUID.randomUUID(), pose, ModelHash.of(model), List.of());
+        LodSubLevelPayload subLevelCopy = copy(LodSubLevelPayload.STREAM_CODEC, subLevel);
+        helper.assertValueEqual(subLevelCopy.subLevelId(), subLevel.subLevelId(), "id");
+        helper.assertValueEqual(subLevelCopy.group(), subLevel.group(), "group");
+        helper.assertValueEqual(subLevelCopy.modelHash(), subLevel.modelHash(), "hash");
+
+        LodModelPayload modelCopy = copy(LodModelPayload.STREAM_CODEC, new LodModelPayload(5, model));
+        helper.assertValueEqual(modelCopy.networkId(), 5, "network id");
+        helper.assertTrue(Arrays.equals(modelCopy.model(), model), "The model is different");
+
+        LodRequestPayload request = new LodRequestPayload(List.of(5, 300));
+        helper.assertValueEqual(copy(LodRequestPayload.STREAM_CODEC, request), request, "request");
         helper.succeed();
+    }
+
+    private static <T> T copy(StreamCodec<ByteBuf, T> codec, T payload) {
+        ByteBuf buffer = Unpooled.buffer();
+        codec.encode(buffer, payload);
+        return codec.decode(buffer);
+    }
+
+    private static List<LodModelPayload> requestedModels(List<CustomPacketPayload> payloads) {
+        return payloads.stream()
+                .filter(LodModelPayload.class::isInstance)
+                .map(LodModelPayload.class::cast)
+                .toList();
+    }
+
+    private static LodSubLevelPayload find(UUID id, List<CustomPacketPayload> payloads) {
+        return payloads.stream()
+                .filter(LodSubLevelPayload.class::isInstance)
+                .map(LodSubLevelPayload.class::cast)
+                .filter(told -> told.subLevelId().equals(id))
+                .findFirst().orElseThrow();
     }
 
     private static void unload(GameTestHelper helper, ServerSubLevel subLevel) {
@@ -239,7 +338,7 @@ public class PlayerViewTests {
 
     private static long modelsOf(UUID id, List<CustomPacketPayload> payloads) {
         return payloads.stream()
-                .filter(payload -> payload instanceof LodModelPayload model && model.subLevelId().equals(id))
+                .filter(payload -> payload instanceof LodSubLevelPayload told && told.subLevelId().equals(id))
                 .count();
     }
 
