@@ -39,7 +39,8 @@ import org.joml.Vector3d;
 
 /**
  * Finds the sub-levels that existed before this mod was installed, in the files of Sable. This is done once for each
- * level, and when an operator asks for it. Moving parts, such as propellers, are only known after a sub-level was loaded.
+ * level, and when an operator asks for it. Moving parts, such as propellers, are only known after a sub-level was
+ * loaded.
  *
  * <p>The files are read while the server starts. Making the models takes longer, so that happens on the thread for
  * models while people can play already, one chunk with sub-levels at a time. Other models can be made in between.

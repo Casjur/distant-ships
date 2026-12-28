@@ -336,7 +336,7 @@ What happens when something unusual happens to a sub-level, a player or the serv
 | It becomes normal blocks again | Sable deletes it, so its model disappears |
 | It is connected with a rope or spring | Both keep their own model, and they get the same group when they are checked |
 | It explodes, or a machine changes it | The same as when a player changes it |
-| A machine changes many blocks all the time | One check per minute. 1000 changes per tick cost 0.2 ms, while Minecraft and Sable need 246 ms for them |
+| A machine changes many blocks all the time | One check per minute. 1000 changes per tick cost 0.2 to 0.3 ms, while Minecraft and Sable need 250 to 360 ms for them |
 | Nobody steers it | It makes no difference. If it is loaded, it moves, and otherwise Sable stops it too |
 | Someone shoots at a model | Nothing, because it is only a picture. If the projectile loads the chunks there, it can hit the real one |
 | It is teleported | Models that move more than 500 blocks at once do not fly there. The last position is also right if it unloads at once |
