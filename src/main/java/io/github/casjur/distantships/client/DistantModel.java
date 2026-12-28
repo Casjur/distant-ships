@@ -237,6 +237,11 @@ final class DistantModel implements AutoCloseable {
         return !isWaiting && hash.equals(modelHash);
     }
 
+    /** Whether another model is on its way. */
+    boolean isWaiting() {
+        return isWaiting;
+    }
+
     boolean isWaitingFor(ModelHash hash) {
         return isWaiting && hash.equals(modelHash);
     }

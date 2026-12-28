@@ -10,6 +10,8 @@ final class LodMotion {
     /** The time between updates from the server is within this range while something moves. */
     private static final long MIN_MILLIS = 500;
     private static final long MAX_MILLIS = 2500;
+    /** Nothing flies this far between two updates, so it was teleported. */
+    private static final double MAX_BLOCKS = 500;
 
     private final Vector3d fromCenter = new Vector3d();
     private final Quaternionf fromRotation = new Quaternionf();
@@ -29,8 +31,9 @@ final class LodMotion {
     void moveTo(LodPose pose, long nowMillis) {
         Vector3d center = center(nowMillis);
         Quaternionf rotation = rotation(nowMillis);
-        fromCenter.set(center);
-        fromRotation.set(rotation);
+        boolean isTeleported = center.distance(pose.center()) > MAX_BLOCKS;
+        fromCenter.set(isTeleported ? pose.center() : center);
+        fromRotation.set(isTeleported ? pose.rotation() : rotation);
         long sinceLast = nowMillis - startMillis;
         // After a long time without updates, the model stood still, which says nothing about the next update.
         durationMillis = sinceLast > MAX_MILLIS ? MIN_MILLIS : Math.max(sinceLast, MIN_MILLIS);
