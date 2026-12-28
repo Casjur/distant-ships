@@ -170,14 +170,11 @@ public final class SubLevelStore {
         recentlyUnloaded.remove(subLevel);
     }
 
-    void onUnloaded(UUID id) {
-        KnownSubLevel subLevel = subLevels.get(id);
-        if (subLevel != null) {
-            subLevel.forgetParts();
-            loaded.remove(subLevel);
-            recentlyUnloaded.put(subLevel, level.getServer().getTickCount());
-            isActiveChanged = true;
-        }
+    void onUnloaded(KnownSubLevel subLevel) {
+        subLevel.forgetParts();
+        loaded.remove(subLevel);
+        recentlyUnloaded.put(subLevel, level.getServer().getTickCount());
+        isActiveChanged = true;
     }
 
     /** Remembers the current position of a sub-level, and the sub-level itself if it is new. */

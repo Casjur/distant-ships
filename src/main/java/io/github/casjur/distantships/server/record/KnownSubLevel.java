@@ -11,7 +11,6 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
-import org.joml.Vector3dc;
 
 /** What the server remembers about a sub-level, whether or not it is loaded. */
 public final class KnownSubLevel {
@@ -231,17 +230,16 @@ public final class KnownSubLevel {
     }
 
     /** Sets the model, unless a newer one was requested in the meantime. */
-    void finishModel(int request, long newFingerprint, byte[] newModel, ModelHash newHash, Vector3dc newCenter,
-            double newRadius, List<LodPartMotion> newMotions) {
+    void finishModel(int request, ModelMaker.Result result, List<LodPartMotion> newMotions) {
         if (request != modelRequests) {
             return;
         }
-        fingerprint = newFingerprint;
-        if (!newHash.equals(modelHash)) {
-            model = newModel;
-            modelHash = newHash;
-            modelCenter.set(newCenter);
-            modelRadius = newRadius;
+        fingerprint = result.fingerprint();
+        if (!result.hash().equals(modelHash)) {
+            model = result.model();
+            modelHash = result.hash();
+            modelCenter.set(result.center());
+            modelRadius = result.radius();
             partMotions = newMotions;
             updateNetworkPose();
             store.onChanged(this);

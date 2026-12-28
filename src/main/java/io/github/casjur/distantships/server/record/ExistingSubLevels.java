@@ -8,6 +8,7 @@ import io.github.casjur.distantships.DistantShips;
 import io.github.casjur.distantships.model.BlockSnapshot;
 import io.github.casjur.distantships.model.LodAssembly;
 import io.github.casjur.distantships.model.LodModelCodec;
+import io.github.casjur.distantships.model.SavedBlocks;
 import io.github.casjur.distantships.server.ServerConfig;
 import io.github.casjur.distantships.server.ServerCost;
 import java.io.IOException;
@@ -118,7 +119,7 @@ final class ExistingSubLevels {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-        }, SubLevelRecorder.MODEL_THREAD).thenRunAsync(existing::findNext, level.getServer())
+        }, ModelMaker.THREAD).thenRunAsync(existing::findNext, level.getServer())
                 .exceptionally(existing::fail);
         return existing;
     }
@@ -149,7 +150,7 @@ final class ExistingSubLevels {
     }
 
     private void findNext() {
-        CompletableFuture.supplyAsync(this::readNextChunk, SubLevelRecorder.MODEL_THREAD)
+        CompletableFuture.supplyAsync(this::readNextChunk, ModelMaker.THREAD)
                 .thenAcceptAsync(this::add, level.getServer())
                 .exceptionally(this::fail);
     }
@@ -258,7 +259,7 @@ final class ExistingSubLevels {
             tag.getList("loading_dependencies", Tag.TAG_INT_ARRAY)
                     .forEach(other -> group.add(NbtUtils.loadUUID(other)));
             List<BoundingBox3d> parts = group.stream().distinct().filter(bounds::containsKey).map(bounds::get).toList();
-            double groupSize = parts.size() == 1 ? 0 : SubLevelRecorder.size(parts);
+            double groupSize = parts.size() == 1 ? 0 : SubLevelSize.ofSpaces(parts);
             try {
                 SavedSubLevel subLevel = makeModel(
                         tag, id, group.stream().min(UUID::compareTo).orElseThrow(), groupSize);
@@ -287,14 +288,14 @@ final class ExistingSubLevels {
             return null;
         }
         SavedSubLevel known = last.get(id);
-        double ownSize = SubLevelRecorder.ownSize(snapshot.min(), snapshot.max());
+        double ownSize = SubLevelSize.of(snapshot.min(), snapshot.max());
         double size = Math.max(ownSize, groupSize);
         // Debris can touch something larger without being a part of it. When reading again, the list tells that.
         boolean isDebris = ownSize < minSize && !last.isEmpty() && known == null;
         if (size < minSize || isDebris) {
             return null;
         }
-        SubLevelRecorder.Result model = SubLevelRecorder.makeModel(snapshot, List.of(), 0);
+        ModelMaker.Result model = ModelMaker.make(snapshot, List.of(), 0);
         boolean isSame = known != null && known.model() != null && hasSameBody(known.model(), model.model());
         return new SavedSubLevel(
                 id, group, size, size, pose, false, isSame ? known.model() : model.model(),
@@ -316,6 +317,6 @@ final class ExistingSubLevels {
         int plotSize = plot.getInt("log_size");
         ChunkPos firstChunk = new ChunkPos(
                 plot.getInt("plot_x") + firstPlot.x << plotSize, plot.getInt("plot_z") + firstPlot.y << plotSize);
-        return BlockSnapshot.ofSaved(plot, firstChunk, lowestSection);
+        return SavedBlocks.read(plot, firstChunk, lowestSection);
     }
 }

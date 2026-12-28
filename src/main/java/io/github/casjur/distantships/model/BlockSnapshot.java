@@ -1,6 +1,5 @@
 package io.github.casjur.distantships.model;
 
-import com.mojang.serialization.Codec;
 import dev.ryanhcode.sable.companion.math.BoundingBox3ic;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
@@ -11,10 +10,7 @@ import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -33,10 +29,6 @@ import net.minecraft.world.level.chunk.PalettedContainer;
  */
 public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedContainer<BlockState>> sections,
         Long2ObjectMap<CompoundTag> data) {
-    private static final Codec<PalettedContainer<BlockState>> SECTION_CODEC = PalettedContainer.codecRW(
-            Block.BLOCK_STATE_REGISTRY, BlockState.CODEC, PalettedContainer.Strategy.SECTION_STATES,
-            Blocks.AIR.defaultBlockState());
-
     /** Copies the blocks of a sub-level. Must be called on the thread that owns its level. */
     public static BlockSnapshot of(SubLevel subLevel) {
         Long2ObjectMap<PalettedContainer<BlockState>> sections = new Long2ObjectOpenHashMap<>();
@@ -59,63 +51,6 @@ public record BlockSnapshot(BlockPos min, BlockPos max, Long2ObjectMap<PalettedC
                 new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ()),
                 new BlockPos(bounds.maxX(), bounds.maxY(), bounds.maxZ()),
                 sections, data);
-    }
-
-    /**
-     * Reads the blocks of a sub-level that is not loaded. Safe to use on any thread.
-     *
-     * @param plot          what Sable saved about the plot
-     * @param firstChunk    the first chunk of the plot
-     * @param lowestSection the height of the lowest section in the level
-     */
-    public static BlockSnapshot ofSaved(CompoundTag plot, ChunkPos firstChunk, int lowestSection) {
-        Long2ObjectMap<PalettedContainer<BlockState>> sections = new Long2ObjectOpenHashMap<>();
-        Long2ObjectMap<CompoundTag> data = new Long2ObjectOpenHashMap<>();
-        BlockPos min = null;
-        BlockPos max = null;
-        CompoundTag chunks = plot.getCompound("chunks");
-        for (String chunkKey : chunks.getAllKeys()) {
-            CompoundTag chunk = chunks.getCompound(chunkKey);
-            ChunkPos local = new ChunkPos(Long.parseLong(chunkKey));
-            ChunkPos chunkPos = new ChunkPos(firstChunk.x + local.x, firstChunk.z + local.z);
-            CompoundTag savedSections = chunk.getCompound("sections");
-            for (String index : savedSections.getAllKeys()) {
-                // Blocks of mods that were removed become air, just like when the sub-level is loaded.
-                PalettedContainer<BlockState> section = SECTION_CODEC
-                        .parse(NbtOps.INSTANCE, savedSections.getCompound(index).getCompound("block_states"))
-                        .promotePartial(error -> {})
-                        .getOrThrow();
-                SectionPos sectionPos = SectionPos.of(chunkPos, lowestSection + Integer.parseInt(index));
-                boolean isEmpty = true;
-                for (int i = 0; i < LevelChunkSection.SECTION_SIZE; i++) {
-                    int x = i & 15;
-                    int y = i >> 8;
-                    int z = i >> 4 & 15;
-                    if (!section.get(x, y, z).isAir()) {
-                        BlockPos pos = sectionPos.origin().offset(x, y, z);
-                        min = min == null ? pos : BlockPos.min(min, pos);
-                        max = max == null ? pos : BlockPos.max(max, pos);
-                        isEmpty = false;
-                    }
-                }
-                if (!isEmpty) {
-                    sections.put(sectionPos.asLong(), section);
-                }
-            }
-            for (Tag entry : chunk.getList("block_entities", Tag.TAG_COMPOUND)) {
-                CompoundTag blockEntity = (CompoundTag) entry;
-                BlockPos pos = BlockEntity.getPosFromTag(blockEntity);
-                PalettedContainer<BlockState> section = sections.get(SectionPos.asLong(pos));
-                CompoundTag imitated = section == null ? null : ImitatedBlocks.ofSaved(
-                        section.get(SectionPos.sectionRelative(pos.getX()), SectionPos.sectionRelative(pos.getY()),
-                                SectionPos.sectionRelative(pos.getZ())), blockEntity);
-                if (imitated != null) {
-                    data.put(pos.asLong(), imitated);
-                }
-            }
-        }
-        return new BlockSnapshot(
-                min == null ? BlockPos.ZERO : min, max == null ? BlockPos.ZERO : max, sections, data);
     }
 
     /** Copies all blocks between two corners. Must be called on the thread that owns them. */
