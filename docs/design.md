@@ -239,6 +239,9 @@ Without Voxy, Minecraft's fog hides real sub-levels near the render distance. Mo
 seem to fade away when coming closer. There, the model is drawn just in front of the real one instead. Shader packs have
 such fog too, and it starts closer by.
 
+SSRD extends the range of full sub-levels, but only shows those that the server has loaded. Tested with version 1.8.3 and
+Voxy: models fill in the others, and hide where SSRD shows the real one.
+
 Known limits: with Distant Horizons 3.5.0 and Iris together, the terrain of Minecraft itself sometimes disappeared after
 teleporting. That also happened while this mod drew nothing. Drawing needs shader packs to use the projection that the game gives them for entities. The three tested ones do.
 AeroSMP has its own version of Voxy, with the same fields, but its terrain can only be seen on their server.
@@ -421,5 +424,4 @@ Copycats do not connect their textures the way a player may have set them.
 
 ## Open questions
 
-- How to work next to SSRD, which extends the range of full sub-levels.
 - How small a part must look before it is no longer worth sending or drawing.
