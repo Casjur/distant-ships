@@ -33,7 +33,8 @@ final class StatusCommand {
                 known.size(), store.loadedCount(), groups, Math.ceilDiv(bytes, 1024)), false);
         double wholeTick = source.getServer().getAverageTickTimeNanos() / 1e6;
         source.sendSuccess(() -> Component.translatable("commands.distantships.status.cost",
-                milliseconds(ServerCost.average()), milliseconds(ServerCost.highest()), milliseconds(wholeTick)), false);
+                milliseconds(ServerCost.average()), milliseconds(ServerCost.highest()),
+                milliseconds(wholeTick)), false);
         return known.size();
     }
 

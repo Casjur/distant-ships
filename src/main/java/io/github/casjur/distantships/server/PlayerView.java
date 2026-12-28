@@ -178,7 +178,8 @@ public final class PlayerView {
     }
 
     /** Adds the sub-levels that the player has to be told about to {@link #missing}. */
-    private void findMissing(List<SubLevelState> subLevels, SubLevelIndex index, Vec3 player, double maxDistance) {
+    private void findMissing(
+            List<SubLevelState> subLevels, SubLevelIndex index, Vec3 player, double maxDistance) {
         boolean isChanged = false;
         for (SubLevelState subLevel : subLevels) {
             if (subLevel.model() == null) {
@@ -218,7 +219,8 @@ public final class PlayerView {
 
     private boolean isChangeDue(SubLevelState subLevel, Sent last, double distance) {
         return (!last.modelHash.equals(subLevel.modelHash()) || !last.group.equals(subLevel.group()))
-                && (last.isModelGone || distance < SLOW_MODEL_DISTANCE || updates - last.update >= UPDATES_BETWEEN_SLOW_MODELS);
+                && (last.isModelGone || distance < SLOW_MODEL_DISTANCE
+                        || updates - last.update >= UPDATES_BETWEEN_SLOW_MODELS);
     }
 
     private static double range(double groupSize, double maxDistance) {

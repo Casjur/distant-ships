@@ -13,9 +13,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * Sends the sub-levels of one level to its players, in rounds.
  *
- * <p>The server thread only collects what changed and where the players are. Finding out what to send happens on another
- * thread. A round only starts when the last one is finished, so if the server is too busy, players get fewer updates
- * and no work piles up.
+ * <p>The server thread only collects what changed and where the players are. Finding out what to send happens on
+ * another thread. A round only starts when the last one is finished, so if the server is too busy, players get fewer
+ * updates and no work piles up.
  */
 final class LevelSender {
     private final ServerLevel level;
