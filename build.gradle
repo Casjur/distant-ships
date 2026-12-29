@@ -186,6 +186,13 @@ sourceSets.main.resources.srcDir generateModMetadata
 // Also regenerate the metadata whenever the IDE reloads the project.
 neoForge.ideSyncTask generateModMetadata
 
+// The license has to be in every copy.
+tasks.named('jar') {
+    from('LICENSE') {
+        into 'META-INF'
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
