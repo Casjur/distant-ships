@@ -29,7 +29,8 @@ import org.joml.Vector3d;
 @GameTestHolder(DistantShips.MODID)
 @PrefixGameTestTemplate(false)
 public class ReloadTests {
-    @GameTest(template = "empty", batch = "reload", timeoutTicks = 300)
+    /** Reading files does not get faster when the ticks do, and a tick can take less than 1 ms here. */
+    @GameTest(template = "empty", batch = "reload", timeoutTicks = 6000)
     public static void reloadRepairsEverything(GameTestHelper helper) {
         ServerSubLevelContainer container = SubLevelContainer.getContainer(helper.getLevel());
         ServerSubLevel loaded = TestSubLevels.assemble(helper, 7);
